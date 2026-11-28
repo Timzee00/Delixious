@@ -91,7 +91,7 @@ describe('Delixious restaurant social previews', () => {
     expect(meta.description).not.toContain('<img');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('Mama Kitchen &amp; Sons');
-    expect(html).toContain('\\u003cscript\\u003e');
+    expect(html).not.toContain('onerror=alert(1)');
   });
 
   it('uses the cover photo first and logo as a safe fallback', () => {
