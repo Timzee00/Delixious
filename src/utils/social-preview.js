@@ -87,6 +87,94 @@ export function resolvePublicOrigin(req) {
   return safeOrigin(protocol + '://' + host);
 }
 
+function renderSocialCardSvg({ eyebrow, title, description, action }) {
+  const safeEyebrow = escapeSocialHtml(cleanSocialText(eyebrow, 52));
+  const safeTitle = escapeSocialHtml(cleanSocialText(title, 48));
+  const safeDescription = escapeSocialHtml(cleanSocialText(description, 112));
+  const safeAction = escapeSocialHtml(cleanSocialText(action, 42));
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+    <defs>
+      <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#152f30"/>
+        <stop offset="1" stop-color="#071a1b"/>
+      </linearGradient>
+      <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#ef6d4e"/>
+        <stop offset="1" stop-color="#f4a261"/>
+      </linearGradient>
+      <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+        <path d="M48 0H0V48" fill="none" stroke="#ffffff" stroke-opacity=".045" stroke-width="1"/>
+      </pattern>
+    </defs>
+    <rect width="1200" height="630" fill="url(#background)"/>
+    <rect width="1200" height="630" fill="url(#grid)"/>
+    <circle cx="1060" cy="100" r="230" fill="#f4a261" fill-opacity=".09"/>
+    <circle cx="1100" cy="110" r="155" fill="none" stroke="#f4a261" stroke-opacity=".23" stroke-width="2"/>
+    <circle cx="1100" cy="110" r="115" fill="none" stroke="#ffffff" stroke-opacity=".18" stroke-width="2"/>
+    <g transform="translate(930 58)" fill="none" stroke="#f4a261" stroke-width="12">
+      <circle cx="112" cy="112" r="71"/>
+      <circle cx="112" cy="112" r="48" stroke="#ffffff" stroke-opacity=".9" stroke-width="5"/>
+      <path d="M17 12v71m-17-71v34m34-34v34m-17 37v61m168-132v132m-17-132v47m-17-47v47" stroke-linecap="round"/>
+    </g>
+    <rect x="68" y="66" width="1064" height="498" rx="34" fill="#ffffff" fill-opacity=".055" stroke="#ffffff" stroke-opacity=".12"/>
+    <rect x="108" y="112" width="8" height="40" rx="4" fill="url(#accent)"/>
+    <text x="140" y="143" fill="#f7b27c" font-family="Arial,Helvetica,sans-serif" font-size="27" font-weight="700" letter-spacing="5">DELIXIOUS</text>
+    <text x="108" y="255" fill="#ffffff" font-family="Arial,Helvetica,sans-serif" font-size="58" font-weight="700">${safeTitle}</text>
+    <text x="110" y="320" fill="#dce8e3" font-family="Arial,Helvetica,sans-serif" font-size="27">${safeEyebrow}</text>
+    <text x="110" y="386" fill="#c2d2ca" font-family="Arial,Helvetica,sans-serif" font-size="23">${safeDescription}</text>
+    <rect x="108" y="449" width="330" height="68" rx="15" fill="url(#accent)"/>
+    <text x="273" y="492" text-anchor="middle" fill="#142829" font-family="Arial,Helvetica,sans-serif" font-size="23" font-weight="700">${safeAction}</text>
+    <text x="108" y="544" fill="#9fb8ad" font-family="Arial,Helvetica,sans-serif" font-size="17" letter-spacing="2">DISCOVER LOCAL FOOD. ORDER WITH EASE.</text>
+  </svg>`;
+}
+
+export function buildBrandSocialCardSvg() {
+  return renderSocialCardSvg({
+    eyebrow: 'DISCOVER LOCAL RESTAURANTS, MENUS AND DELIVERY',
+    title: 'Order local. Eat well.',
+    description: 'Find nearby food spots, browse menus and enjoy convenient delivery.',
+    action: 'EXPLORE DELIXIOUS',
+  });
+}
+
+export function buildRestaurantSocialCardSvg(meta) {
+  return renderSocialCardSvg({
+    eyebrow: 'A LOCAL FOOD SPOT ON DELIXIOUS',
+    title: meta?.title || 'Discover this restaurant',
+    description: meta?.description || 'View the menu and order on Delixious.',
+    action: 'VIEW MENU & ORDER',
+  });
+}
+
+export function buildBrandSocialMeta(origin) {
+  const canonical = new URL('/', origin).href;
+  const image = new URL('/social-card.png', origin).href;
+  const title = 'Delixious | Order local. Eat well.';
+  const description = 'Discover local restaurants, browse menus and order your favourites with convenient delivery on Delixious.';
+  return {
+    title,
+    description,
+    canonical,
+    image,
+    imageAlt: 'Delixious — discover local restaurants and order food',
+    imageType: 'image/png',
+    imageWidth: 1200,
+    imageHeight: 630,
+    siteName: 'Delixious',
+    type: 'website',
+    robots: 'index, follow',
+    name: 'Delixious',
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Delixious',
+      url: canonical,
+      description,
+    },
+  };
+}
+
 export function buildRestaurantSocialMeta(restaurant, origin, canonicalPath) {
   const name = cleanSocialText(restaurant?.name || 'Restaurant', 100) || 'Restaurant';
   const cuisine = cleanSocialText(restaurant?.cuisine_type || '', 48);
@@ -107,8 +195,10 @@ export function buildRestaurantSocialMeta(restaurant, origin, canonicalPath) {
     180,
   );
   const canonical = new URL(canonicalPath, origin).href;
-  const image = safeSocialImageUrl(restaurant?.cover_image_url, origin) ||
+  const uploadedImage = safeSocialImageUrl(restaurant?.cover_image_url, origin) ||
     safeSocialImageUrl(restaurant?.logo_url, origin);
+  const slug = canonicalPath.split('/').filter(Boolean).pop() || 'restaurant';
+  const image = uploadedImage || new URL('/social-card/restaurants/' + encodeURIComponent(slug) + '.png', origin).href;
 
   const structuredData = {
     '@context': 'https://schema.org',
@@ -116,13 +206,14 @@ export function buildRestaurantSocialMeta(restaurant, origin, canonicalPath) {
     name,
     url: canonical,
     ...(description ? { description } : {}),
-    ...(image ? { image } : {}),
+    ...(uploadedImage ? { image: uploadedImage } : {}),
     ...(cuisine ? { servesCuisine: cuisine } : {}),
     ...(restaurant?.address || restaurant?.state ? {
       address: {
         '@type': 'PostalAddress',
         ...(restaurant?.address ? { streetAddress: cleanSocialText(restaurant.address, 120) } : {}),
         ...(restaurant?.state ? { addressRegion: cleanSocialText(restaurant.state, 64) } : {}),
+        addressCountry: 'NG',
       },
     } : {}),
     ...(ratingCount > 0 && Number.isFinite(ratingValue) ? {
@@ -140,8 +231,9 @@ export function buildRestaurantSocialMeta(restaurant, origin, canonicalPath) {
     description,
     canonical,
     image,
-    imageAlt: image ? name + ' on Delixious' : '',
-    imageType: imageMimeType(image),
+    imageAlt: name + ' on Delixious',
+    imageType: imageMimeType(image) || 'image/png',
+    ...(!uploadedImage ? { imageWidth: 1200, imageHeight: 630 } : {}),
     siteName: 'Delixious',
     type: 'website',
     robots: 'index, follow',
@@ -151,13 +243,16 @@ export function buildRestaurantSocialMeta(restaurant, origin, canonicalPath) {
 }
 
 export function buildUnavailableSocialMeta(origin, canonicalPath) {
+  const brand = buildBrandSocialMeta(origin);
   return {
     title: 'Restaurant not available',
     description: 'This food business is unavailable or is no longer publicly listed on Delixious.',
     canonical: new URL(canonicalPath, origin).href,
-    image: '',
-    imageAlt: '',
-    imageType: '',
+    image: brand.image,
+    imageAlt: brand.imageAlt,
+    imageType: brand.imageType,
+    imageWidth: brand.imageWidth,
+    imageHeight: brand.imageHeight,
     siteName: 'Delixious',
     type: 'website',
     robots: 'noindex, nofollow',
@@ -167,15 +262,10 @@ export function buildUnavailableSocialMeta(origin, canonicalPath) {
 }
 
 export function buildFallbackSocialMeta(origin, canonicalPath = '/') {
+  const brand = buildBrandSocialMeta(origin);
   return {
-    title: 'Discover restaurants on Delixious',
-    description: 'Explore food businesses, view menus and find your next meal on Delixious.',
+    ...brand,
     canonical: new URL(canonicalPath, origin).href,
-    image: '',
-    imageAlt: '',
-    imageType: '',
-    siteName: 'Delixious',
-    type: 'website',
     robots: 'noindex, nofollow',
     name: 'Discover Delixious',
     structuredData: null,
@@ -226,6 +316,8 @@ export function renderSocialPreviewHTML(meta) {
     tag('og:image', meta.image),
     tag('og:image:secure_url', meta.image),
     tag('og:image:type', meta.imageType),
+    tag('og:image:width', meta.imageWidth),
+    tag('og:image:height', meta.imageHeight),
     tag('og:image:alt', meta.imageAlt),
     tag('twitter:card', 'summary_large_image', 'name'),
     tag('twitter:title', meta.title, 'name'),
