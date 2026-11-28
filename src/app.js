@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import swaggerUi from 'swagger-ui-express';
 import dotenv from 'dotenv';
+import sharp from 'sharp';
 
 import authRoutes from './routes/auth.routes.js';
 import restaurantsRoutes from './routes/restaurants.routes.js';
@@ -32,6 +33,9 @@ import {
   isSocialCrawler,
   resolvePublicOrigin,
   resolveRestaurantSocialPreview,
+  buildBrandSocialMeta,
+  buildBrandSocialCardSvg,
+  buildRestaurantSocialCardSvg,
   buildUnavailableSocialMeta,
   buildFallbackSocialMeta,
   renderSocialPreviewHTML,
@@ -84,6 +88,73 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/wallet', walletRoutes);
+
+// Branded, shareable PNGs are rendered on demand from trusted SVG templates.
+// No user-supplied image URL is fetched or embedded by these handlers.
+app.get('/social-card.png', async (req, res, next) => {
+  try {
+    const image = await sharp(Buffer.from(buildBrandSocialCardSvg()))
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    return res.status(200).set({
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+      'X-Content-Type-Options': 'nosniff',
+    }).send(image);
+  } catch (error) {
+    logger.warn('Delixious brand social image failed', {
+      message: String(error?.message || 'unavailable').slice(0, 120),
+    });
+    return next(error);
+  }
+});
+
+app.get('/social-card/restaurants/:slug.png', async (req, res, next) => {
+  const origin = resolvePublicOrigin(req);
+  if (!origin) return res.status(400).type('text/plain').send('Invalid public origin');
+
+  try {
+    const meta = await resolveRestaurantSocialPreview(supabaseAdmin, req.params.slug, origin);
+    if (!meta) {
+      return res.status(404).set({
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'X-Content-Type-Options': 'nosniff',
+      }).type('text/plain').send('Restaurant not found');
+    }
+
+    const image = await sharp(Buffer.from(buildRestaurantSocialCardSvg(meta)))
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    return res.status(200).set({
+      'Content-Type': 'image/png',
+      'Cache-Control': 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400',
+      'X-Content-Type-Options': 'nosniff',
+    }).send(image);
+  } catch (error) {
+    logger.warn('Delixious restaurant social image failed', {
+      path: req.path,
+      message: String(error?.message || 'unavailable').slice(0, 120),
+    });
+    return next(error);
+  }
+});
+
+// The homepage gets an independent brand preview. Regular visitors still
+// receive the normal SPA; crawlers receive metadata before any JavaScript.
+app.get('/', (req, res, next) => {
+  if (!isSocialCrawler(req.get('user-agent') || '')) return next();
+  const origin = resolvePublicOrigin(req);
+  if (!origin) return next();
+  const meta = buildBrandSocialMeta(origin);
+  return res.status(200).set({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'public, max-age=60, s-maxage=300',
+    'Vary': 'User-Agent',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'index, follow',
+  }).send(renderSocialPreviewHTML(meta));
+});
 
 // Social crawlers need complete metadata in the first HTML response. React
 // updates the page after JavaScript loads, which is too late for many preview
