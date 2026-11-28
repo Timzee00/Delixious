@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   RESTAURANT_PREVIEW_FIELDS,
   buildRestaurantSocialMeta,
+  buildBrandSocialCardSvg,
+  buildRestaurantSocialCardSvg,
+  buildBrandSocialMeta,
   buildUnavailableSocialMeta,
   cleanSocialText,
   isSocialCrawler,
@@ -38,6 +41,21 @@ function createRestaurantDb({ data = RESTAURANT, error = null } = {}) {
 }
 
 describe('Delixious restaurant social previews', () => {
+  it('builds a branded 1200 by 630 homepage advertisement', () => {
+    const meta = buildBrandSocialMeta(ORIGIN);
+    const svg = buildBrandSocialCardSvg();
+
+    expect(meta.image).toBe(ORIGIN + '/social-card.png');
+    expect(meta.imageType).toBe('image/png');
+    expect(meta.imageWidth).toBe(1200);
+    expect(meta.imageHeight).toBe(630);
+    expect(meta.description).toContain('Discover local restaurants');
+    expect(svg).toContain('width="1200" height="630"');
+    expect(svg).toContain('DELIXIOUS');
+    expect(svg).toContain('Order local. Eat well.');
+    expect(svg).toContain('EXPLORE DELIXIOUS');
+  });
+
   it('identifies common social crawlers without changing normal browser requests', () => {
     expect(isSocialCrawler('WhatsApp/2.24.1')).toBe(true);
     expect(isSocialCrawler('facebookexternalhit/1.1')).toBe(true);
@@ -60,6 +78,19 @@ describe('Delixious restaurant social previews', () => {
     expect(meta.canonical).toBe(ORIGIN + '/restaurants/mama-kitchen-1a2b3c4d');
     expect(meta.structuredData['@type']).toBe('Restaurant');
     expect(meta.structuredData.aggregateRating.reviewCount).toBe(42);
+  });
+
+  it('creates a restaurant-specific branded image when no uploaded photo exists', () => {
+    const restaurant = { ...RESTAURANT, cover_image_url: null, logo_url: null };
+    const meta = buildRestaurantSocialMeta(restaurant, ORIGIN, '/restaurants/mama-kitchen');
+    const svg = buildRestaurantSocialCardSvg(meta);
+
+    expect(meta.image).toBe(ORIGIN + '/social-card/restaurants/mama-kitchen.png');
+    expect(meta.imageType).toBe('image/png');
+    expect(meta.imageWidth).toBe(1200);
+    expect(meta.imageHeight).toBe(630);
+    expect(svg).toContain('Mama Kitchen');
+    expect(svg).toContain('VIEW MENU &amp; ORDER');
   });
 
   it('renders complete crawler metadata and Restaurant structured data in the first HTML', () => {
