@@ -89,8 +89,8 @@ export function resolvePublicOrigin(req) {
 
 function renderSocialCardSvg({ eyebrow, title, description, action }) {
   const safeEyebrow = escapeSocialHtml(cleanSocialText(eyebrow, 52));
-  const safeTitle = escapeSocialHtml(cleanSocialText(title, 48));
-  const safeDescription = escapeSocialHtml(cleanSocialText(description, 112));
+  const safeTitle = escapeSocialHtml(cleanSocialText(title, 34));
+  const safeDescription = escapeSocialHtml(cleanSocialText(description, 88));
   const safeAction = escapeSocialHtml(cleanSocialText(action, 42));
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -120,9 +120,9 @@ function renderSocialCardSvg({ eyebrow, title, description, action }) {
     <rect x="68" y="66" width="1064" height="498" rx="34" fill="#ffffff" fill-opacity=".055" stroke="#ffffff" stroke-opacity=".12"/>
     <rect x="108" y="112" width="8" height="40" rx="4" fill="url(#accent)"/>
     <text x="140" y="143" fill="#f7b27c" font-family="Arial,Helvetica,sans-serif" font-size="27" font-weight="700" letter-spacing="5">DELIXIOUS</text>
-    <text x="108" y="255" fill="#ffffff" font-family="Arial,Helvetica,sans-serif" font-size="58" font-weight="700">${safeTitle}</text>
+    <text x="108" y="255" fill="#ffffff" font-family="Arial,Helvetica,sans-serif" font-size="54" font-weight="700">${safeTitle}</text>
     <text x="110" y="320" fill="#dce8e3" font-family="Arial,Helvetica,sans-serif" font-size="27">${safeEyebrow}</text>
-    <text x="110" y="386" fill="#c2d2ca" font-family="Arial,Helvetica,sans-serif" font-size="23">${safeDescription}</text>
+    <text x="110" y="386" fill="#c2d2ca" font-family="Arial,Helvetica,sans-serif" font-size="22">${safeDescription}</text>
     <rect x="108" y="449" width="330" height="68" rx="15" fill="url(#accent)"/>
     <text x="273" y="492" text-anchor="middle" fill="#142829" font-family="Arial,Helvetica,sans-serif" font-size="23" font-weight="700">${safeAction}</text>
     <text x="108" y="544" fill="#9fb8ad" font-family="Arial,Helvetica,sans-serif" font-size="17" letter-spacing="2">DISCOVER LOCAL FOOD. ORDER WITH EASE.</text>
