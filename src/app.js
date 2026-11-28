@@ -45,6 +45,42 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+let brandSocialImagePromise = null;
+const restaurantSocialImageCache = new Map();
+
+async function getBrandSocialImage() {
+  if (!brandSocialImagePromise) {
+    brandSocialImagePromise = sharp(Buffer.from(buildBrandSocialCardSvg()))
+      .png({ compressionLevel: 9 })
+      .toBuffer()
+      .catch((error) => {
+        brandSocialImagePromise = null;
+        throw error;
+      });
+  }
+  return brandSocialImagePromise;
+}
+
+async function getRestaurantSocialImage(meta) {
+  const key = [meta.canonical, meta.title, meta.description].join('|');
+  const cached = restaurantSocialImageCache.get(key);
+  if (cached) {
+    restaurantSocialImageCache.delete(key);
+    restaurantSocialImageCache.set(key, cached);
+    return cached;
+  }
+
+  const imagePromise = sharp(Buffer.from(buildRestaurantSocialCardSvg(meta)))
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  restaurantSocialImageCache.set(key, imagePromise);
+  if (restaurantSocialImageCache.size > 64) {
+    restaurantSocialImageCache.delete(restaurantSocialImageCache.keys().next().value);
+  }
+  imagePromise.catch(() => restaurantSocialImageCache.delete(key));
+  return imagePromise;
+}
+
 app.set('trust proxy', 1);
 
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -93,9 +129,7 @@ app.use('/api/wallet', walletRoutes);
 // No user-supplied image URL is fetched or embedded by these handlers.
 app.get('/social-card.png', async (req, res, next) => {
   try {
-    const image = await sharp(Buffer.from(buildBrandSocialCardSvg()))
-      .png({ compressionLevel: 9 })
-      .toBuffer();
+    const image = await getBrandSocialImage();
     return res.status(200).set({
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=86400, s-maxage=604800',
@@ -123,9 +157,7 @@ app.get('/social-card/restaurants/:slug.png', async (req, res, next) => {
       }).type('text/plain').send('Restaurant not found');
     }
 
-    const image = await sharp(Buffer.from(buildRestaurantSocialCardSvg(meta)))
-      .png({ compressionLevel: 9 })
-      .toBuffer();
+    const image = await getRestaurantSocialImage(meta);
     return res.status(200).set({
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400',
