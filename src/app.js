@@ -27,6 +27,15 @@ import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { csrfProtection } from './middleware/csrf.js';
 import { requestContext } from './middleware/requestContext.js';
 import logger from './utils/logger.js';
+import { supabaseAdmin } from './config/supabase.js';
+import {
+  isSocialCrawler,
+  resolvePublicOrigin,
+  resolveRestaurantSocialPreview,
+  buildUnavailableSocialMeta,
+  buildFallbackSocialMeta,
+  renderSocialPreviewHTML,
+} from './utils/social-preview.js';
 
 dotenv.config();
 
@@ -75,6 +84,53 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/wallet', walletRoutes);
+
+// Social crawlers need complete metadata in the first HTML response. React
+// updates the page after JavaScript loads, which is too late for many preview
+// bots. Ordinary visitors continue to the existing SPA without a redirect.
+app.get('/restaurants/:id', async (req, res, next) => {
+  if (!isSocialCrawler(req.get('user-agent') || '')) return next();
+
+  const origin = resolvePublicOrigin(req);
+  if (!origin) return next();
+
+  const canonicalPath = req.path;
+  const commonHeaders = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    Vary: 'User-Agent',
+  };
+
+  try {
+    const meta = await resolveRestaurantSocialPreview(supabaseAdmin, req.params.id, origin);
+    if (!meta) {
+      const unavailable = buildUnavailableSocialMeta(origin, canonicalPath);
+      return res.status(404).set({
+        ...commonHeaders,
+        'Cache-Control': 'public, max-age=30, s-maxage=60',
+        'X-Robots-Tag': 'noindex, nofollow',
+      }).send(renderSocialPreviewHTML(unavailable));
+    }
+
+    return res.status(200).set({
+      ...commonHeaders,
+      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=600',
+      'X-Robots-Tag': 'index, follow',
+    }).send(renderSocialPreviewHTML(meta));
+  } catch (error) {
+    logger.warn('Restaurant social preview lookup failed', {
+      path: req.path,
+      message: String(error?.message || 'unavailable').slice(0, 120),
+    });
+    const fallback = buildFallbackSocialMeta(origin, canonicalPath);
+    return res.status(200).set({
+      ...commonHeaders,
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+    }).send(renderSocialPreviewHTML(fallback));
+  }
+});
 
 // Production deployment: Render serves the React/Vite frontend from this
 // same Express service. This keeps browser auth cookies and API requests on
