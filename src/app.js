@@ -134,6 +134,7 @@ app.get('/social-card.png', async (req, res, next) => {
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=86400, s-maxage=604800',
       'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     }).send(image);
   } catch (error) {
     logger.warn('Delixious brand social image failed', {
