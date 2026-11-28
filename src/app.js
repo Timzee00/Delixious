@@ -163,6 +163,7 @@ app.get('/social-card/restaurants/:slug.png', async (req, res, next) => {
       'Content-Type': 'image/png',
       'Cache-Control': 'public, max-age=600, s-maxage=1800, stale-while-revalidate=86400',
       'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     }).send(image);
   } catch (error) {
     logger.warn('Delixious restaurant social image failed', {
