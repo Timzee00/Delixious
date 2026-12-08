@@ -1,7 +1,15 @@
 # Delixious — UX, reliability and scalability release gates
 
-Status: **PR #1 merged to `main`; current SVG, workspace and large-record improvements are committed to `main`. Frontend build verified on Netlify preview; backend tests and production rollout remain unverified.**
-The production Render service still tracks the legacy `delixious-backend` repository.
+Status (December 8, 2026): **`staging-infrastructure` is 23 commits ahead of `main` and 0 behind. No PR has been created and `main` remains untouched by this staging work. Production readiness is not certified.**
+The existing production Render service tracks this repository's `main` branch. A separate free-plan staging Blueprint now targets `staging-infrastructure`; its first sync is pending approval and no staging service has been created.
+
+## Current staging preparation (December 8, 2026)
+
+- A separate Render Blueprint named `delixious-staging` is planned in the Big Timzee workspace on the Free plan, Frankfurt region, with automatic deploys off. The first sync is pending explicit approval; no service has been created or deployed.
+- The staging build command installs both lockfiles and runs backend tests, frontend tests, and the production frontend build through `npm run test:local`. This is the free CI substitute while GitHub Actions is unavailable.
+- Staging uses Paystack test credentials only and explicitly sets `ENABLE_AUTOMATIC_RIDER_PAYOUTS=false`.
+- One separate Supabase staging database is still required. Do not apply the new baseline or migrations to the connected production Delixious database.
+- The root and frontend dependency manifests/lockfiles still require a coordinated upgrade and real npm audit. No lockfile has been hand-edited.
 
 ## Scope of this pass
 
@@ -64,13 +72,13 @@ These are **goals**, not measured achievements:
 
 ## Operational blockers
 
-1. **GitHub Actions jobs fail with zero steps** on the connected account; the failure is upstream of recorded test execution. Resolve runner/account status before claiming CI passed.
+1. **GitHub Actions is unavailable without billing.** GitHub's rendered job annotation states: "The job was not started because your account is locked due to a billing issue." No runner steps or tests execute. This is an account restriction, not a test result. Staging uses a separate Render build gate to run the suites without GitHub Actions.
 2. Live site has not been tested in a browser in this pass. Do not claim responsive screenshots or keyboard verification until tested.
 3. No Sentry read-only token is currently configured; Sentry issue/event analysis cannot be performed. Configure access without exposing tokens in chat, then add scrubbed production monitoring.
 4. Render metrics returned no samples for the queried period; no valid p95 or CPU/memory conclusions.
 5. Apply migrations only on staging after schema review and EXPLAIN benchmarks; **do not run migrations on the live database from this PR**.
 6. Delixious Wallet needs a regulated funding/custody partner and atomic double-entry posting before real money.
-7. Current backend deploys from the old split repository, not this monorepo. Stage and validate the new deployment separately.
+7. The current production Render service deploys this monorepo from `main`. Keep it unchanged. Stage the separate monorepo service from `staging-infrastructure` and validate it before any production migration.
 
 ## Verification evidence available today
 
