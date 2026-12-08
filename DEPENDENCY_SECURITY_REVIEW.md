@@ -51,11 +51,14 @@ upstream advisories published in November 2026. Examples include:
 The advisories list `1.21.0` as the patched version for these specific issues.
 Axios `1.21.1` subsequently included an additional `follow-redirects`
 security fix, and upstream has released `1.22.0` (December 2, 2026).
-**Recommended action:** upgrade both Axios dependency declarations and lockfiles
-together to a current 1.x release at least `1.21.1` (prefer the current
-`1.22.x` line after checking its changelog), then run backend and frontend
-tests. Keep redirect handling and caller-controlled FormData usage under
-review; a patched version does not remove application-level preconditions.
+**Recommended action:** pin Axios to `1.22.0` in both package manifests
+and regenerate both lockfiles. The upstream release history confirms
+`1.22.0` was published on December 2, 2026; `1.21.1` also raised the
+`follow-redirects` floor to `^1.16.2` to address CVE-2026-116689. Verify
+that the generated lockfiles no longer resolve `follow-redirects` below
+`1.16.2`, then run both suites and audit again. Keep redirect handling and
+caller-controlled FormData usage under review; a patched version does not
+remove application-level preconditions.
 
 ### 2. Vite 5.4.21 — development-server dependency
 
@@ -72,10 +75,13 @@ development-tooling finding, not evidence that the production Delixious API
 or built frontend is directly exploitable. It should still be fixed: the
 current 5.4 line is behind the published patched release.
 
-**Recommended action:** coordinate a Vite upgrade to a maintained patched
-release (at minimum `6.4.4` for this advisory) with a compatible
-`@vitejs/plugin-react` and Vitest version. Do not upgrade Vite alone without
-checking peer-dependency ranges and rerunning frontend build/tests.
+**Recommended action:** upgrade the frontend toolchain together and regenerate
+its lockfile. The current package registry lists Vite `8.4.1` as latest, and
+the Vite support policy includes the `8.4` line for regular patches. The
+pinned Node `20.19.0` runtime satisfies Vite 8's documented minimum. Pair it
+with `@vitejs/plugin-react` `6.3.1`, whose peer range targets Vite 8. Do not
+upgrade Vite alone; run the frontend suite and production build after the
+coordinated change.
 
 ### 3. Vitest / @vitest/mocker 2.1.9 — development dependency
 
@@ -95,32 +101,38 @@ project's visible Vitest configs use Node/jsdom test environments and do not
 register `mockerPlugin` or `interceptorPlugin`, so these conditions have not
 been shown to occur in the application configuration inspected.
 
-**Recommended action:** move the root and frontend Vitest toolchains together
-to a maintained patched Vitest line (at least `4.1.12` for the cited
-advisories), with compatible Vite and React plugin versions. Treat this as a
-coordinated test-toolchain migration, not an isolated version bump.
+**Recommended action:** pin Vitest to `4.1.12` in the root and frontend
+packages and regenerate both lockfiles. This patched release is compatible
+with Node 20.19 and supports Vite 6, 7, and 8. Keep Vite 8 and
+`@vitejs/plugin-react` 6.3.1 aligned in the frontend. Avoid Vitest 5.x for
+this branch while `.nvmrc` remains on Node 20.19.0: the current Vitest 5
+migration guide requires Node 22.12 or newer.
 
 ## Why dependencies were not changed in this pass
 
-The repo's available runner reported failed backend and frontend CI jobs, but
-the GitHub connector could not retrieve their logs (GitHub returned
-`404 BlobNotFound`). The local environment could not reach GitHub to clone
-the repository, so I could not regenerate lockfiles with `npm install`,
-execute `npm audit`, or reproduce the CI failures locally.
+GitHub Actions is unavailable because GitHub reports that the account is
+locked due to a billing issue. The staging Render build has therefore been
+configured to run the backend suite, frontend suite, and production frontend
+build independently of GitHub Actions. That build has not yet run because
+the separate staging service still needs its isolated Supabase credentials
+and approval.
 
+The available editing environment cannot run npm or reach the npm registry.
 Changing package manifests without regenerated lockfiles would leave
 `npm ci` out of sync; hand-editing package-lock integrity/resolution data
-would be unsafe. A major test-toolchain bump without a passing test run would
-also be an avoidable risk. No dependency versions or lockfiles were changed.
+would be unsafe. No dependency declarations or lockfiles have been changed.
 
 ## Required follow-up before release
 
-1. In an environment with npm registry access, run `npm audit --json` in the
-   root and `frontend` separately and save the full reports.
-2. Upgrade Axios in both package manifests and regenerate both lockfiles.
-3. Upgrade Vite/Vitest/plugin-react as one compatible toolchain change; verify
-   Node 20.19.0 support and run the full frontend suite/build.
-4. Run root backend tests, frontend tests/build, and `npm audit` again.
-5. Review every remaining high/critical advisory for reachability and
-   application-specific exposure. Do not consider this review a release
-   security sign-off.
+1. Pin Axios `1.22.0` in both manifests and regenerate both lockfiles.
+2. Upgrade the frontend toolchain together: Vite `8.4.1`,
+   `@vitejs/plugin-react` `6.3.1`, and Vitest `4.1.12`; pin Vitest
+   `4.1.12` in the backend package as well. Keep Node `20.19.0`.
+3. Regenerate the root and frontend lockfiles with npm registry access. Do
+   not hand-edit integrity or dependency-resolution entries.
+4. Run `npm audit --json` at the root and in `frontend`; review every
+   remaining high/critical advisory for reachability and application-specific
+   exposure.
+5. Run the backend suite, frontend suite, and production frontend build using
+   the staging Render build gate. Do not consider this review a release
+   security sign-off until those checks pass.
