@@ -2,9 +2,9 @@ name: Delixious Full-stack CI
 
 on:
   push:
-    branches: [main, combine-frontend-backend]
+    branches: [main, staging-infrastructure, combine-frontend-backend]
   pull_request:
-    branches: [main]
+    branches: [main, staging-infrastructure]
 
 jobs:
   backend:
