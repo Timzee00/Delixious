@@ -135,6 +135,10 @@ rollback is required. Do not attempt automatic destructive migration reversal.
    actual production services. The repository's Render blueprint does not
    establish which service is live.
 
+## Dependency security review
+
+See [`DEPENDENCY_SECURITY_REVIEW.md`](./DEPENDENCY_SECURITY_REVIEW.md) for the lockfile versions reviewed, confirmed upstream advisory overlaps, and the coordinated upgrade plan. No package versions or lockfiles were changed in this pass because neither a reproducible npm audit nor a passing dependency-install/test run was available.
+
 ## Verification and remaining unknowns
 
 The results below are historical results from the earlier infrastructure pass;
