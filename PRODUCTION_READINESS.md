@@ -7,12 +7,22 @@
 - The React/Vite frontend, Express API, Supabase schema/migrations, backend and frontend tests, OpenAPI specification, and Render configuration live in one repository.
 - The Git tree contains 154 tracked files: 80 frontend and 74 backend/configuration.
 - Existing `.env.example` templates were sanitized before import. Never commit real environment variables or service-role/Paystack secrets.
-- GitHub Actions for the import commit reported failures for both CI jobs with no published execution steps. This is an **unresolved CI/runner/account check**, not evidence that tests failed or passed. Investigate Actions job diagnostics and account billing/usage limits.
+- GitHub Actions is unavailable because the rendered job annotation states: "The job was not started because your account is locked due to a billing issue." No runner steps execute, so this is not a backend or frontend test failure. A free Render staging build gate has been configured to run both suites and the frontend production build instead.
+
+## Current staging status (December 8, 2026)
+
+- `staging-infrastructure` is 23 commits ahead of `main`, 0 behind. No PR or merge has been made; `main` is untouched by this staging work.
+- The existing production Render service continues to track `main`; it has not been repointed.
+- A separate Render Free-plan Blueprint has been planned for `staging-infrastructure`, with automatic deployments disabled. Its first sync is pending approval; no service has been created or deployed.
+- The planned staging build executes backend tests, frontend tests, and the production frontend build before starting the service.
+- Staging has explicit Paystack test-mode enforcement and `ENABLE_AUTOMATIC_RIDER_PAYOUTS=false`.
+- A separate Supabase staging project and nine staging environment values are still required. Do not use the connected production Delixious database for the staging baseline or migrations.
+- Dependency manifests and lockfiles still need coordinated upgrades and an npm audit. No dependencies have been changed without registry access and regenerated lockfiles.
 
 ## Release gates (must pass before a real-money launch)
 
 1. **Reproducible builds:** Node.js 20.19.0; install both lockfiles and run `npm run test:local` on a working local machine or runner. No deployment if any gate fails. Verify lockfiles.
-2. **Safe staging:** Use separate Supabase staging credentials and Paystack **test** keys. Configure `FRONTEND_URL`, per-site `DELIXIOUS_API_ORIGIN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` as appropriate. Never use `VITE_` for secret/service-role keys. Confirm Render `/health/ready`, the frontend `/api/health/ready` proxy, and the frontend origin. See `STAGING_RUNBOOK.md`.
+2. **Safe staging:** Use a separate Supabase staging project and Paystack **test** keys. The planned staging Render service serves the frontend and API on one origin; configure `FRONTEND_URL`, `PUBLIC_SITE_URL`, `SUPABASE_*`, and public `VITE_SUPABASE_*` values from that staging project. Never expose the service-role key with a `VITE_` prefix. Confirm Render `/health/ready`, browser auth cookies, and CSRF behavior. See `STAGING_RUNBOOK.md`.
 3. **Authentication:** Test signup, verification email, login, refresh, logout, password reset, suspension, and permissions on Chrome, Firefox, and mobile browsers. Ensure `Secure`, `HttpOnly`, and `SameSite=Lax` cookie settings are correct on HTTPS and via the local `/api` proxy.
 4. **Real money and orders:** Verify Paystack webhook signatures **and payment amount/currency/reference** against stored records before fulfillment; test duplicate webhooks, failed payments, timeouts, refunds, cancelled orders, concurrent checkouts, partial writes, and idempotency. Ensure no cart loss on failed checkout.
 5. **Database and roles:** Audit Supabase RLS and admin/service-role queries for customer, restaurant owner, rider, and admin separation. Apply migrations in staging, back up database, and test rollback.
