@@ -9,7 +9,7 @@ Use separate resources and values for staging and production:
 
 | Component | Staging | Production |
 |---|---|---|
-| Frontend | A dedicated Netlify site with production branch `staging` | Existing Netlify site |
+| Frontend | A dedicated Netlify site with production branch `staging-infrastructure` | Existing Netlify site |
 | API | Render service from `render.staging.yaml` | Existing service; do not assume `render.yaml` is live |
 | Database/Auth/Storage | A separate Supabase project | Existing production project |
 | Payments | Paystack test keys only; `PAYSTACK_EXPECTED_ENVIRONMENT=test` | Existing approved configuration |
@@ -20,7 +20,7 @@ empty or use synthetic data.
 
 ## Configure staging
 
-1. Create/confirm the `staging` source branch. Import `render.staging.yaml` as
+1. Use the existing `staging-infrastructure` source branch. The Render blueprint is configured to deploy that branch. Import `render.staging.yaml` as
    a separate Render service named `delixious-platform-staging`. Its
    `autoDeployTrigger: off` disables automatic commit-triggered deployments
    after creation. Render may still start an initial deploy when the blueprint
@@ -34,7 +34,7 @@ empty or use synthetic data.
    test keys. The backend refuses a live secret while
    `PAYSTACK_EXPECTED_ENVIRONMENT=test` is set. Do not enable transfers,
    settlements, or production webhooks.
-4. Create a separate Netlify site from this repository and use the root
+4. Create a separate Netlify site from this repository with `staging-infrastructure` selected as its production branch, and use the root
    `netlify.toml` (base `frontend`, publish `dist`). Set the site's build
    environment variable `DELIXIOUS_API_ORIGIN` to the staging Render HTTPS
    origin, for example
@@ -60,6 +60,21 @@ Production-mode origins must use HTTPS. Cookies remain host-only, HttpOnly
 for authentication, Secure in production, and SameSite=Lax; Netlify proxies
 API calls through the frontend origin so browsers do not need third-party
 cookies. The CSRF cookie remains readable by the frontend by design.
+
+## Checkout retry behaviour
+
+The checkout idempotency context-hash migration
+(`supabase/Migration/033_checkout_idempotency_context_hash.sql`) must be
+applied to the staging database before deploying the matching API code.
+Initialized attempts store both the server-calculated quote hash and a
+normalized fulfilment/delivery-context hash. When a retry cannot rebuild a
+quote because the purchased cart has been cleared or an item is no longer
+orderable, the API may replay the previously initialized response only when
+the request context matches. If a fresh server quote can be built but the
+cart contents, menu price, delivery calculation, or allocation has changed,
+the same key returns HTTP 409; refresh the quote and start a new checkout
+intent only after checking the prior payment reference and payment status.
+An idempotent retry never initializes a second Paystack transaction.
 
 ## Health and logs
 
@@ -122,7 +137,8 @@ rollback is required. Do not attempt automatic destructive migration reversal.
 
 ## Verification and remaining unknowns
 
-Verified in this pass:
+The results below are historical results from the earlier infrastructure pass;
+they have not been re-run against the latest checkout changes:
 
 - Both Render YAML files and the Netlify TOML parse successfully.
 - Focused infrastructure tests passed (32/32), including health, CORS,
@@ -142,8 +158,8 @@ Verified in this pass:
 
 Still unverified:
 
-- That Render or Netlify accepts the new blueprint/configuration in the
-  actual accounts, or that the named staging branch/service exists.
+- That Render or Netlify accepts the blueprint/configuration in the actual
+  accounts, or that the staging service has been created and configured.
 - The staging domains, environment variables, isolated Supabase project, or
   validity of any Paystack test credentials; no dashboard values were read.
 - Execution on the pinned Node.js 20.19.0 runtime; this workspace used
@@ -151,7 +167,8 @@ Still unverified:
 - Live Supabase readiness, real Netlify proxy behavior, cookie behavior in
   browsers, webhook delivery, or an actual rollback/restore.
 - The live production service topology or its current production secrets.
-- A fully green backend/frontend test run.
+- The latest checkout idempotency retry regression tests and a fully green
+  backend/frontend test run. These must be run after applying migration 033.
 
 No hosting account, production secret, production data, or deployment is
 changed by this task.
