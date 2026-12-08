@@ -9,8 +9,10 @@ import { normalizeSelectedExtras, extrasTotalKobo } from '../utils/menuExtras.js
 import {
   claimCheckoutIdempotency,
   completeCheckoutIdempotency,
+  createCheckoutContextHash,
   createCheckoutRequestHash,
   failCheckoutIdempotency,
+  findCheckoutIdempotency,
   linkCheckoutIdempotency,
   validateCheckoutIdempotencyKey,
 } from '../utils/checkoutIdempotency.js';
@@ -169,6 +171,32 @@ export async function quoteCheckout(req,res,next) {
   }
 }
 
+async function respondWithInitializedCheckout(res, userId, claim) {
+  const { data: orders, error: ordersError } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('checkout_group_id', claim.checkoutGroupId)
+    .eq('user_id', userId);
+  if (ordersError) throw ordersError;
+  if (!orders?.length) throw new Error('The previous checkout has no matching orders.');
+  return res.status(201).json({ ...claim.response, orders });
+}
+
+function respondWithExistingCheckoutState(res, claim) {
+  if (claim.status === 'conflict') {
+    return res.status(409).json({ error: 'This Idempotency-Key was already used for a different checkout request.' });
+  }
+  if (claim.status === 'failed' || claim.status === 'processing') {
+    return res.status(409).json({
+      error: claim.status === 'failed'
+        ? 'This checkout attempt failed. Start a new checkout after confirming no payment was completed.'
+        : 'This checkout request is already being processed. Retry it with the same Idempotency-Key.',
+      code: claim.status === 'failed' ? 'CHECKOUT_ATTEMPT_FAILED' : 'CHECKOUT_IN_PROGRESS',
+    });
+  }
+  return null;
+}
+
 export async function checkout(req,res,next) {
   let attempt = null;
   let checkoutGroupId = null;
@@ -179,36 +207,40 @@ export async function checkout(req,res,next) {
       ? req.get('Idempotency-Key')
       : req.headers?.['idempotency-key'];
     const idempotencyKey = validateCheckoutIdempotencyKey(keyHeader);
-    const paymentEnvironment = getPaystackEnvironment();
-    const result = await buildCheckoutQuote(req.user.id, req.body);
+    const requestContextHash = createCheckoutContextHash(req.body);
+    let result;
+    try {
+      result = await buildCheckoutQuote(req.user.id, req.body);
+    } catch (quoteError) {
+      // A successful payment may have removed its cart lines. Only replay an
+      // initialized attempt when the fulfilment/delivery context still matches.
+      const previous = await findCheckoutIdempotency({
+        userId: req.user.id,
+        key: idempotencyKey,
+        requestContextHash,
+      });
+      if (previous?.status === 'initialized') {
+        return await respondWithInitializedCheckout(res, req.user.id, previous);
+      }
+      if (previous) return respondWithExistingCheckoutState(res, previous);
+      throw quoteError;
+    }
+
     const requestHash = createCheckoutRequestHash(req.body, result);
     const claim = await claimCheckoutIdempotency({
       userId: req.user.id,
       key: idempotencyKey,
       requestHash,
+      requestContextHash,
     });
-    if (claim.status === 'conflict') {
-      return res.status(409).json({ error: 'This Idempotency-Key was already used for a different checkout request.' });
-    }
     if (claim.status === 'initialized') {
-      const { data: orders, error: ordersError } = await supabaseAdmin
-        .from('orders')
-        .select('*')
-        .eq('checkout_group_id', claim.checkoutGroupId)
-        .eq('user_id', req.user.id);
-      if (ordersError) throw ordersError;
-      if (!orders?.length) throw new Error('The previous checkout has no matching orders.');
-      return res.status(201).json({ ...claim.response, orders });
+      return await respondWithInitializedCheckout(res, req.user.id, claim);
     }
     if (claim.status !== 'claimed') {
-      return res.status(409).json({
-        error: claim.status === 'failed'
-          ? 'This checkout attempt failed. Start a new checkout after confirming no payment was completed.'
-          : 'This checkout request is already being processed. Retry it with the same Idempotency-Key.',
-        code: claim.status === 'failed' ? 'CHECKOUT_ATTEMPT_FAILED' : 'CHECKOUT_IN_PROGRESS',
-      });
+      return respondWithExistingCheckoutState(res, claim);
     }
     attempt = claim.attempt;
+    const paymentEnvironment = getPaystackEnvironment();
     checkoutGroupId=uuidv4();
     await linkCheckoutIdempotency(attempt.id, checkoutGroupId);
     const createdOrders=[],splitSubaccounts=[];
