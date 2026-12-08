@@ -106,16 +106,22 @@ describe('checkout idempotency', () => {
         .mockResolvedValueOnce({
           data: { id: 'attempt-1', state: 'initialized', request_context_hash: 'different-context', response_payload: response, checkout_group_id: 'group-1' },
           error: null,
+        })
+        .mockResolvedValueOnce({
+          data: { id: 'attempt-1', state: 'initialized', request_context_hash: null, response_payload: response, checkout_group_id: 'group-1' },
+          error: null,
         }),
     };
     supabaseAdmin.from.mockReturnValue(query);
 
     const replay = await findCheckoutIdempotency({ userId: 'customer-1', key: 'checkout-attempt-001', requestContextHash: 'context-hash' });
     const conflict = await findCheckoutIdempotency({ userId: 'customer-1', key: 'checkout-attempt-001', requestContextHash: 'context-hash' });
+    const legacyAttempt = await findCheckoutIdempotency({ userId: 'customer-1', key: 'checkout-attempt-001', requestContextHash: 'context-hash' });
 
     expect(replay).toMatchObject({ status: 'initialized', response, checkoutGroupId: 'group-1' });
     expect(conflict).toEqual({ status: 'conflict' });
-    expect(supabaseAdmin.from).toHaveBeenCalledTimes(2);
+    expect(legacyAttempt).toEqual({ status: 'conflict' });
+    expect(supabaseAdmin.from).toHaveBeenCalledTimes(3);
   });
 
   it('hashes server cart contents and calculated totals without trusting client price fields', () => {
