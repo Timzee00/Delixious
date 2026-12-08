@@ -6,7 +6,9 @@ services:
     region: frankfurt
     branch: staging-infrastructure
     autoDeployTrigger: off
-    buildCommand: npm ci --include=dev && npm run build:frontend
+    # Run both suites and the production frontend build before the service can start.
+    # This keeps staging validation independent of GitHub Actions availability.
+    buildCommand: npm ci --include=dev && npm ci --include=dev --prefix frontend && npm run test:local
     startCommand: npm start
     healthCheckPath: /health/ready
     envVars:
