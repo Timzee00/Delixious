@@ -207,6 +207,9 @@ export async function assignAgent(req, res, next) {
     if (!isRestaurantOwner && req.profile.role !== 'admin') {
       return res.status(403).json({ error: 'Only the restaurant owner can assign a delivery agent.' });
     }
+    if (order.fulfillment_method !== 'rider_delivery') {
+      return res.status(400).json({ error: 'A rider can only be assigned to an independent rider-delivery order.' });
+    }
     if (!order.payment_status || order.payment_status !== 'paid') {
       return res.status(400).json({ error: 'A delivery agent can only be assigned after payment is confirmed.' });
     }
@@ -276,6 +279,9 @@ export async function claimDelivery(req, res, next) {
 
     const order = await loadOrderWithRestaurant(req.params.orderId);
     if (!order) return res.status(404).json({ error: 'Order not found.' });
+    if (order.fulfillment_method !== 'rider_delivery') {
+      return res.status(400).json({ error: 'This order does not use independent rider delivery.' });
+    }
     if (order.payment_status !== 'paid' || !CLAIMABLE_ORDER_STATUSES.includes(order.status)) {
       return res.status(400).json({ error: 'This order is not eligible for delivery pickup yet.' });
     }
@@ -326,7 +332,7 @@ export async function updateDeliveryStatus(req, res, next) {
     if (!allowedNext.includes(status)) return res.status(400).json({ error: `Cannot move delivery from "${tracking.status}" to "${status}".` });
 
     const currentOrder = await loadOrderWithRestaurant(req.params.orderId);
-    if (!currentOrder || currentOrder.payment_status !== 'paid') {
+    if (!currentOrder || currentOrder.fulfillment_method !== 'rider_delivery' || currentOrder.payment_status !== 'paid') {
       return res.status(409).json({ error: 'A delivery can only progress for a paid order.' });
     }
     const requiredOrderStatuses = { picked_up: ['preparing'], en_route: ['out_for_delivery'], delivered: ['out_for_delivery'] };
@@ -359,15 +365,7 @@ export async function updateDeliveryStatus(req, res, next) {
         if (orderUpdateError) throw orderUpdateError;
         return res.status(409).json({ error: 'Order changed during dispatch. Please refresh and retry.' });
       }
-      if (order) {
-        await supabaseAdmin.from('notifications').insert({
-          user_id: order.user_id,
-          title: 'Delivery update',
-          body: status === 'delivered' ? 'Your order has been delivered. Enjoy your meal!' : `Your order is ${status.replace(/_/g, ' ')}.`,
-          type: 'order_update',
-        });
-        if (status === 'delivered') await payoutRider(order);
-      }
+      if (order && status === 'delivered') await payoutRider(order);
     }
     res.json({ message: 'Delivery status updated.', delivery_tracking: updated });
   } catch (err) {

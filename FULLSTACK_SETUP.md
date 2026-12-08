@@ -1,38 +1,73 @@
-# Delixious — Combined frontend and backend
+# Delixious full-stack setup
 
-This one repository contains the Delixious food-delivery platform, including **all 80 frontend files** from `Timzee00/delixious-frontend` and the existing Express backend, database migrations, tests, and OpenAPI spec.
+The repository contains the React/Vite frontend, Express API, Supabase schema
+and migrations, tests, and OpenAPI specification. See
+[STAGING_RUNBOOK.md](./STAGING_RUNBOOK.md) for staging configuration,
+environment isolation, validation, and rollback steps.
 
-## Project structure
+## Project layout
 
-- `frontend/`: React + Vite interface, pages, components, CSS, frontend tests, Netlify backup configuration.
-- `src/`: Express backend API, authentication, payments, restaurant/order/rider/admin routes, validation, middleware.
-- `supabase/`: database schema and migrations.
-- `tests/`: backend tests. `frontend/tests/`: frontend tests.
-- `scripts/prepare-frontend.mjs`: builds the bundled frontend in production, without cloning another repo.
-- `render.yaml`: deployment as one Render service. The backend serves `frontend/dist`.
+- `frontend/`: React/Vite UI, browser tests, and frontend build.
+- `src/`: Express API, authentication, orders, payments, authorization, and
+  middleware.
+- `supabase/`: baseline schema and incremental migrations.
+- `tests/`: backend tests; `frontend/tests/`: frontend tests.
+- `render.yaml`: existing main-branch Render blueprint.
+- `render.staging.yaml`: isolated staging Render blueprint; auto-deploy is off.
 
-## Local development (Node.js 20+)
+## Local development (Node.js 20.19.0)
 
-1. `npm ci` (backend dependencies)
-2. `npm ci --prefix frontend` (frontend dependencies)
-3. Copy `.env.example` to `.env` and `frontend/.env.example` to `frontend/.env`. Supply your own environment variable values; NEVER commit live keys.
-4. In terminal A: `npm run dev` (Express API).
-5. In terminal B: `npm run dev:frontend` (Vite frontend, port 5173). Local API base defaults to `/api`. Vite proxies `/api` to Express on port 5000, so browser auth cookies remain same-origin. Run the API with `PORT=5000` or update the proxy target in `frontend/vite.config.js`.
-6. Test: `npm test`, `npm run test:frontend`.
-7. Build frontend: `npm run build` and then `npm start`.
+Install dependencies separately; the root install does not trigger a frontend
+install or build:
 
-## Render (one service)
+```bash
+npm ci --include=dev
+npm ci --include=dev --prefix frontend
+```
 
-The `render.yaml` build command is `npm ci`. In production, the backend's postinstall installs frontend dependencies and builds `frontend/dist` from this repository. The existing Express code serves the built SPA and `/api/*` on the same origin.
+Copy `.env.example` to `.env` and `frontend/.env.example` to
+`frontend/.env`. Use isolated development credentials and Paystack test keys;
+never commit secrets. Start the API and UI in separate terminals:
 
-Do **not** set the Render root directory to `frontend`. Set backend/Paystack/Supabase credentials in the Render environment, and frontend `VITE_*` variables at **build time**. Keep secrets server-side (never expose a service-role key or Paystack secret via `VITE_*`).
+```bash
+npm run dev
+npm run dev:frontend
+```
 
-The original independent Netlify frontend can remain untouched during the transition. To deploy the frontend folder from this monorepo to Netlify, configure base directory `frontend` and publish `dist` (relative to base).
+The browser always calls same-origin `/api`. Vite proxies that path to
+`API_PROXY_TARGET` (default `http://localhost:5000`), preserving cookie and
+CSRF behavior. `API_PROXY_TARGET` is a Vite-config-only variable and is not
+exposed to browser code.
 
-## Source provenance
+Run the complete local validation workflow:
 
-- Frontend source: https://github.com/Timzee00/delixious-frontend at commit `86e037e8fb3478ebef7b383082fec0b21cb80254`.
-- Backend source: https://github.com/Timzee00/delixious-backend at commit `a99e769848e9bc7c0d22899cd410567fede4a33c`.
-- Both original repositories remain available; no deployments or databases were changed as part of the consolidation.
+```bash
+npm run test:local
+```
 
-For backend API details, see the rest of the root README. Frontend documentation is in `frontend/README.md`.
+It sequentially runs backend tests, frontend tests, and a frontend production
+build. It does not install dependencies or require GitHub Actions. If either
+dependency tree is missing, install it with the commands above. Individual
+commands are `npm test`, `npm test --prefix frontend`, and
+`npm run build --prefix frontend`.
+
+## Deployment configuration
+
+The Render build explicitly installs backend dependencies and invokes
+`build:frontend`; the production-only `postinstall` build hook has been
+removed. Render serves `frontend/dist` and `/api` on the same origin.
+Netlify uses the root `netlify.toml`; its build writes ordered API-proxy and
+SPA-fallback rules using the required, per-site `DELIXIOUS_API_ORIGIN`.
+Configure distinct origins and distinct Supabase projects for staging and
+production. Do not set `VITE_API_URL`; browser traffic must stay on the
+frontend origin.
+
+The checked-in Render main-branch blueprint is not proof of the live
+production service configuration. The live backend has previously been
+documented as using the legacy split repository. Do not migrate or deploy it
+without completing the staging runbook and obtaining separate approval.
+
+Frontend public Supabase values (`VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY`) must belong to the same environment as the backend.
+Never expose `SUPABASE_SERVICE_ROLE_KEY` or `PAYSTACK_SECRET_KEY` through
+`VITE_*` variables.

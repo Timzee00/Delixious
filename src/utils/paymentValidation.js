@@ -5,7 +5,8 @@
  */
 export function assertVerifiedPaystackPayment(transaction, payment) {
   const expectedNaira = Number(payment?.amount);
-  const expectedKobo = Math.round(expectedNaira * 100);
+  const expectedKoboExact = expectedNaira * 100;
+  const expectedKobo = Math.round(expectedKoboExact);
   const actualKobo = Number(transaction?.amount);
 
   const matches =
@@ -15,6 +16,7 @@ export function assertVerifiedPaystackPayment(transaction, payment) {
     Number.isFinite(expectedNaira) &&
     expectedNaira > 0 &&
     Number.isSafeInteger(expectedKobo) &&
+    Math.abs(expectedKoboExact - expectedKobo) < 1e-7 &&
     Number.isSafeInteger(actualKobo) &&
     actualKobo === expectedKobo;
 
@@ -45,8 +47,11 @@ export function assertPaystackSplitMatchesOrders(transaction, orders) {
   const expected = new Map();
   for (const order of orders || []) {
     const code = order.restaurant_paystack_subaccount_code;
-    const amount = Math.round(Number(order.restaurant_net_amount) * 100);
-    if (typeof code !== 'string' || !code.trim() || !Number.isSafeInteger(amount) || amount <= 0) {
+    const naira = Number(order.restaurant_net_amount);
+    const exactAmount = naira * 100;
+    const amount = Math.round(exactAmount);
+    if (typeof code !== 'string' || !code.trim() || !Number.isFinite(naira) ||
+        !Number.isSafeInteger(amount) || Math.abs(exactAmount - amount) >= 1e-7 || amount <= 0) {
       const error = new Error('An order is missing its restaurant subaccount or valid split amount.');
       error.code = 'SPLIT_ALLOCATION_INVALID';
       throw error;

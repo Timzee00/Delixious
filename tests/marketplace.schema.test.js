@@ -47,6 +47,27 @@ describe('multi-type food marketplace seller schema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('accepts a weekly opening schedule and explicitly closed days', () => {
+    const opening_hours = {
+      monday: { open: '09:00', close: '17:00' },
+      sunday: null,
+    };
+    const result = createRestaurantSchema.safeParse({ ...validBusiness, opening_hours });
+    expect(result.success).toBe(true);
+    expect(result.data.opening_hours).toEqual(opening_hours);
+  });
+
+  it('rejects invalid opening times and incomplete open-day schedules', () => {
+    for (const opening_hours of [
+      { monday: { open: '9am', close: '17:00' } },
+      { monday: { open: '09:00' } },
+      { funday: null },
+      { monday: { open: '09:00', close: '09:00' } },
+    ]) {
+      expect(createRestaurantSchema.safeParse({ ...validBusiness, opening_hours }).success).toBe(false);
+    }
+  });
+
   it('filters public sellers by a supported business type', () => {
     const result = listRestaurantsQuerySchema.safeParse({ business_type: 'ice_cream_frozen' });
     expect(result.success).toBe(true);

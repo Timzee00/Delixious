@@ -2,16 +2,18 @@ import { generateCsrfToken } from '../middleware/csrf.js';
 
 // Cookie attributes are intentionally host-only (no Domain). First-party
 // /api calls work with Vite, the Netlify reverse proxy and a Render-only host.
-const secure = process.env.NODE_ENV === 'production' ||
-  /^https:\/\//i.test(process.env.FRONTEND_URL || '');
+export function areAuthCookiesSecure() {
+  return process.env.NODE_ENV === 'production' ||
+    /^https:\/\//i.test(process.env.FRONTEND_URL || '');
+}
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const validCsrfToken = token => typeof token === 'string' && /^[a-f0-9]{64}$/.test(token);
 
 const authOptions = path => ({
-  httpOnly: true, secure, sameSite: 'lax', path,
+  httpOnly: true, secure: areAuthCookiesSecure(), sameSite: 'lax', path,
 });
 const csrfOptions = () => ({
-  httpOnly: false, secure, sameSite: 'lax', path: '/',
+  httpOnly: false, secure: areAuthCookiesSecure(), sameSite: 'lax', path: '/',
 });
 
 export function ensureCsrfCookie(req, res) {

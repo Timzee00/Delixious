@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../../lib/adminApi.js';
 import PaginationControls from '../ui/PaginationControls.jsx';
 import { businessTypeLabel } from '../../data/businessTypes.js';
+import { getOpeningHoursEntries } from '../../lib/restaurantHours.js';
 
 const PAGE_SIZE = 20;
 const FILTERS = ['pending', 'approved', 'rejected', ''];
@@ -78,6 +79,14 @@ export default function RestaurantsApprovalSection() {
                 <p className="mt-1 text-sm text-ink-soft">{r.address || 'Address not supplied'}</p>
                 <p className="mt-1 text-xs capitalize text-ink-soft">{(r.business_types || ['restaurant']).map(businessTypeLabel).join(' · ')} · {r.approval_status}</p>
                 <p className="mt-1 text-xs text-ink-soft">Operating area: {r.state || 'State missing'} · Radius: {r.service_radius_km ? `${r.service_radius_km} km` : 'Missing'} · Coordinates: {r.lat ?? '—'}, {r.lng ?? '—'} · {r.service_area_verified ? 'Verified' : 'Not verified'}</p>
+                <div className="mt-2">
+                  <p className="text-xs font-semibold text-ink-soft">Opening hours (Lagos time)</p>
+                  <div className="mt-1 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                    {getOpeningHoursEntries(r.opening_hours).map(day => (
+                      <p key={day.key} className="flex justify-between gap-2"><span className="text-ink-soft">{day.short}</span><span className="text-ink">{day.value}</span></p>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="flex flex-wrap gap-2">
                 {r.approval_status !== 'approved' && <button type="button" disabled={busyId === r.id} onClick={() => setApproval(r.id, 'approved')} className="min-h-10 rounded-lg bg-jade px-3 text-sm font-semibold text-white disabled:opacity-50">{busyId === r.id ? 'Saving…' : 'Approve'}</button>}

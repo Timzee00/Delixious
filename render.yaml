@@ -6,14 +6,17 @@ services:
     region: frankfurt
     branch: main
     autoDeployTrigger: commit
-    # npm postinstall builds the checked-in frontend; there is no git clone.
-    buildCommand: npm ci
+    buildCommand: npm ci --include=dev && npm run build:frontend
     startCommand: npm start
-    healthCheckPath: /health
+    healthCheckPath: /health/ready
     envVars:
+      - key: NODE_VERSION
+        value: 20.19.0
       - key: NODE_ENV
         value: production
       - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_SITE_URL
         sync: false
       - key: SUPABASE_URL
         sync: false
@@ -31,8 +34,6 @@ services:
         value: "200"
       - key: LOG_LEVEL
         value: info
-      - key: VITE_API_URL
-        value: /api
       - key: VITE_SUPABASE_URL
         sync: false
       - key: VITE_SUPABASE_ANON_KEY

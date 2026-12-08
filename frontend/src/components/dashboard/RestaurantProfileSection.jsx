@@ -6,6 +6,7 @@ import ImagePicker from '../ImagePicker.jsx';
 import Icon from '../ui/Icon.jsx';
 import { Button, InlineStatus } from '../ui/Primitives.jsx';
 import { BUSINESS_TYPES } from '../../data/businessTypes.js';
+import { OPENING_DAYS } from '../../lib/restaurantHours.js';
 
 const STATES = ['Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno','Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT','Gombe','Imo','Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa','Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba','Yobe','Zamfara'];
 const CUISINES = ['Nigerian', 'Continental', 'Chinese', 'Fast Food', 'Grills', 'Seafood', 'Pastries', 'Other'];
@@ -24,6 +25,7 @@ export default function RestaurantProfileSection({ restaurant, onCreated, onUpda
     service_radius_km: restaurant?.service_radius_km ?? '',
     logo_url: restaurant?.logo_url || '',
     cover_image_url: restaurant?.cover_image_url || '',
+    opening_hours: restaurant?.opening_hours || {},
   });
   const [saving, setSaving] = useState(false);
   const [payoutForm, setPayoutForm] = useState({ bank_name: '', bank_code: '', account_number: '' });
@@ -52,6 +54,11 @@ export default function RestaurantProfileSection({ restaurant, onCreated, onUpda
     if (!form.name.trim() || !form.address.trim()) { setError('Business name and address are required.'); return; }
     if (isEdit && (!form.state || form.lat === '' || form.lng === '' || form.service_radius_km === '')) { setError('Add the operating state and exact map coordinates to submit your delivery area.'); return; }
     if (!form.business_types.length || form.business_types.length > 3) { setError('Choose between one and three business types.'); return; }
+    if (Object.values(form.opening_hours || {}).some(hours =>
+      hours !== null && (!hours?.open || !hours?.close || hours.open === hours.close))) {
+      setError('For each open day, provide different opening and closing times.');
+      return;
+    }
     setSaving(true); setError(''); setMessage('');
     try {
       const payload = { ...form };
@@ -217,6 +224,72 @@ export default function RestaurantProfileSection({ restaurant, onCreated, onUpda
             {restaurant?.service_area_verified && <p className="mt-3 text-xs font-semibold text-jade">Delivery base verified by an administrator.</p>}
             {!restaurant?.service_area_verified && <p className="mt-3 text-xs text-ink-soft">The service area is not yet verified. An administrator must approve it.</p>}
           </div>
+          <fieldset className="md:col-span-2">
+            <legend className="text-sm font-semibold text-ink">Weekly opening hours</legend>
+            <p className="mt-1 text-xs leading-5 text-ink-soft">Use Lagos local time (WAT). Leave a day unset if you have not decided the hours yet.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {OPENING_DAYS.map(day => {
+                const hours = form.opening_hours?.[day.key];
+                const closed = hours === null;
+                return (
+                  <div key={day.key} className="grid gap-2 rounded-lg border border-hairline bg-paper p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-ink">{day.label}</span>
+                      <label className="flex items-center gap-1 text-xs text-ink-soft">
+                      <input
+                        type="checkbox"
+                        checked={closed}
+                        aria-label={`Closed on ${day.label}`}
+                        onChange={event => setForm(current => ({
+                          ...current,
+                          opening_hours: {
+                            ...current.opening_hours,
+                            [day.key]: event.target.checked ? null : { open: '', close: '' },
+                          },
+                        }))}
+                      />
+                      Closed
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="min-w-0 text-xs text-ink-soft">Opens
+                        <input
+                          type="time"
+                          aria-label={`${day.label} opening time`}
+                          value={hours?.open || ''}
+                          disabled={closed}
+                          onChange={event => setForm(current => ({
+                            ...current,
+                            opening_hours: {
+                              ...current.opening_hours,
+                              [day.key]: { ...(current.opening_hours?.[day.key] || {}), open: event.target.value },
+                            },
+                          }))}
+                          className="mt-1 min-w-0 w-full rounded-lg border border-hairline bg-paper px-2 py-2 text-xs disabled:opacity-50"
+                        />
+                      </label>
+                      <label className="min-w-0 text-xs text-ink-soft">Closes
+                        <input
+                          type="time"
+                          aria-label={`${day.label} closing time`}
+                          value={hours?.close || ''}
+                          disabled={closed}
+                          onChange={event => setForm(current => ({
+                            ...current,
+                            opening_hours: {
+                              ...current.opening_hours,
+                              [day.key]: { ...(current.opening_hours?.[day.key] || {}), close: event.target.value },
+                            },
+                          }))}
+                          className="mt-1 min-w-0 w-full rounded-lg border border-hairline bg-paper px-2 py-2 text-xs disabled:opacity-50"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
           <div className="md:col-span-2"><FormField label="Description" as="textarea" rows={4} value={form.description} onChange={(v) => setForm({ ...form, description: v })} placeholder="Tell customers what makes your restaurant and food worth trying." /></div>
         </div>
 

@@ -13,7 +13,7 @@ export async function getCart(req, res, next) {
       .from('carts')
       .select(
         `id, created_at, updated_at,
-         restaurants(id, name, logo_url, is_open),
+         restaurants(id, name, logo_url, is_open, address),
          cart_items(id, quantity, special_instructions, selected_extras, menu_items(id, name, price, image_url, is_available, extras))`
       )
       .eq('id', activeCart.id)

@@ -26,6 +26,9 @@ npm run build
 
 Use the front-end browser test suite under `frontend/tests/`; source
 `frontend/vite.config.js` now selects jsdom and test setup explicitly.
+For a single local command that runs backend tests, frontend tests, and the
+frontend build without GitHub Actions, use `npm run test:local` after installing
+both dependency lockfiles.
 
 ### Staging smoke: read-only endpoints only
 
@@ -139,8 +142,8 @@ calling Render directly, leaving browsers to handle third-party cookies.
 
 Code now enforces:
 - Axios always uses `/api` and ignores stale `VITE_API_URL` build variables.
-- Vite proxies `/api` in development and `frontend/netlify.toml` uses a
-  forced 200 rewrite to Render before the SPA fallback.
+- Vite proxies `/api` in development. Netlify generates a forced API rewrite
+  from per-site `DELIXIOUS_API_ORIGIN`, before the SPA fallback.
 - Access and refresh cookies are host-only, Secure over HTTPS, HttpOnly,
   SameSite=Lax; refresh cookie path is `/api/auth`.
 - A readable first-party CSRF cookie is repaired on `GET /api/auth/me`;

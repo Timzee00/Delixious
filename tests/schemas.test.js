@@ -82,8 +82,25 @@ describe('createReviewSchema', () => {
 });
 
 describe('checkoutSchema', () => {
-  it('requires a delivery address', () => {
+  it('allows pickup without a delivery address and requires complete location details for delivery', () => {
     expect(checkoutSchema.safeParse({}).success).toBe(false);
-    expect(checkoutSchema.safeParse({ delivery_address: '12 Main St' }).success).toBe(true);
+    expect(checkoutSchema.safeParse({ fulfillment_method: 'pickup' }).success).toBe(true);
+    expect(checkoutSchema.safeParse({
+      fulfillment_method: 'restaurant_delivery',
+      delivery_address: '12 Main St',
+      delivery_state: 'Lagos',
+      delivery_lat: 6.5,
+      delivery_lng: 3.4,
+    }).success).toBe(true);
+    expect(checkoutSchema.safeParse({
+      fulfillment_method: 'rider_delivery',
+      delivery_address: '12 Main St',
+      delivery_state: 'Lagos',
+      delivery_lat: 6.5,
+    }).success).toBe(false);
+    expect(checkoutSchema.safeParse({
+      fulfillment_method: 'pickup',
+      delivery_address: '12 Main St',
+    }).success).toBe(false);
   });
 });

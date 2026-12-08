@@ -1,12 +1,83 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import request from 'supertest';
 import app from '../src/app.js';
+import { supabaseAdmin } from '../src/config/supabase.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('GET /health', () => {
   it('returns an ok status', async () => {
     const res = await request(app).get('/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
+  });
+
+  it('reports readiness only after a bounded Supabase query succeeds', async () => {
+    const abortSignal = vi.fn().mockResolvedValue({ error: null });
+    const limit = vi.fn().mockReturnValue({ abortSignal });
+    const select = vi.fn().mockReturnValue({ limit });
+    const from = vi.spyOn(supabaseAdmin, 'from').mockReturnValue({ select });
+
+    const res = await request(app).get('/health/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(from).toHaveBeenCalledWith('profiles');
+    expect(select).toHaveBeenCalledWith('id');
+    expect(limit).toHaveBeenCalledWith(1);
+    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  });
+
+  it('exposes readiness through the same-origin API proxy path', async () => {
+    vi.spyOn(supabaseAdmin, 'from').mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        limit: vi.fn().mockReturnValue({
+          abortSignal: vi.fn().mockResolvedValue({ error: null }),
+        }),
+      }),
+    });
+
+    const res = await request(app).get('/api/health/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ready');
+  });
+
+  it('returns a generic 503 when Supabase readiness fails', async () => {
+    const limit = vi.fn().mockReturnValue({
+      abortSignal: vi.fn().mockResolvedValue({ error: new Error('private database detail') }),
+    });
+    vi.spyOn(supabaseAdmin, 'from').mockReturnValue({
+      select: vi.fn().mockReturnValue({ limit }),
+    });
+
+    const res = await request(app).get('/health/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: 'not_ready' });
+    expect(res.text).not.toContain('private database detail');
+  });
+});
+
+describe('credentialed CORS', () => {
+  it('allows the configured frontend origin and credentials', async () => {
+    const res = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'POST');
+
+    expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+  });
+
+  it('does not grant a different origin credentialed access', async () => {
+    const res = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'https://untrusted.example')
+      .set('Access-Control-Request-Method', 'POST');
+
+    expect(res.headers['access-control-allow-origin']).not.toBe('https://untrusted.example');
   });
 });
 

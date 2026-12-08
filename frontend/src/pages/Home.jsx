@@ -23,7 +23,7 @@ const CATEGORIES = [
   { name: 'Grills', search: 'grill', icon: 'flame', pattern: /grill|asun|suya|barbecue/i },
 ];
 
-const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'preparing', 'out_for_delivery']);
+const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery']);
 
 function SectionTitle({ eyebrow, title, action, children }) {
   return (

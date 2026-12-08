@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { supabaseAdmin, supabaseAnon } from '../config/supabase.js';
+import { getFrontendOrigin } from '../config/frontendOrigin.js';
 import { createSubaccount, createTransferRecipient } from '../utils/paystack.js';
-import { setAuthCookies, clearAuthCookies, ensureCsrfCookie } from '../utils/authCookies.js';
+import { setAuthCookies, clearAuthCookies, ensureCsrfCookie, areAuthCookiesSecure } from '../utils/authCookies.js';
 import logger from '../utils/logger.js';
 
 
@@ -260,7 +261,7 @@ export async function updateProfile(req, res, next) {
 export async function requestPasswordReset(req, res, next) {
   try {
     const email = String(req.body.email || '').trim().toLowerCase();
-    const redirectTo = `${process.env.FRONTEND_URL}/reset-password`;
+    const redirectTo = `${getFrontendOrigin()}/reset-password`;
     const { error } = await supabaseAnon.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) {
       logger.warn('Password reset request could not be sent', { message: error.message });
@@ -308,7 +309,7 @@ export async function createPasswordRecoverySession(req, res, next) {
     const expiresAt = Date.now() + 10 * 60 * 1000;
     res.cookie('password_recovery', recoveryCookieValue(data.user.id, expiresAt), {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: areAuthCookiesSecure(),
       sameSite: 'strict',
       path: '/api/auth/password',
       maxAge: 10 * 60 * 1000,
@@ -338,7 +339,7 @@ export async function updatePassword(req, res, next) {
     if (error) throw error;
     res.clearCookie('password_recovery', {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: areAuthCookiesSecure(),
       sameSite: 'strict',
       path: '/api/auth/password',
     });

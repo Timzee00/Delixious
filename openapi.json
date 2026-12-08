@@ -77,7 +77,7 @@
           "id": { "type": "string", "format": "uuid" },
           "status": {
             "type": "string",
-            "enum": ["pending", "confirmed", "preparing", "out_for_delivery", "delivered", "cancelled"]
+            "enum": ["pending", "confirmed", "preparing", "ready_for_pickup", "out_for_delivery", "delivered", "rejected", "cancelled"]
           },
           "subtotal": { "type": "number" },
           "delivery_fee": { "type": "number" },
@@ -423,14 +423,25 @@
         "tags": ["Orders"],
         "summary": "Convert your cart into an order and initialize a Paystack payment",
         "security": [{ "cookieAuth": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 16, "maxLength": 128 },
+            "description": "Reuse the same key and request body when retrying a checkout request."
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["delivery_address"],
+                "required": ["fulfillment_method"],
                 "properties": {
+                  "fulfillment_method": { "type": "string", "enum": ["pickup", "restaurant_delivery", "rider_delivery"] },
                   "delivery_address": { "type": "string" },
+                  "delivery_state": { "type": "string" },
                   "delivery_lat": { "type": "number" },
                   "delivery_lng": { "type": "number" }
                 }
@@ -438,7 +449,11 @@
             }
           }
         },
-        "responses": { "201": { "description": "Order created, includes Paystack authorization_url" } }
+        "responses": {
+          "201": { "description": "Checkout initialized, includes Paystack authorization_url" },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "description": "Idempotency key conflict or checkout already in progress" }
+        }
       }
     },
     "/orders": {

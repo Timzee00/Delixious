@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/config/supabase.js', () => ({ supabaseAdmin: { from: vi.fn() } }));
+vi.mock('../src/config/supabase.js', () => ({ supabaseAdmin: { from: vi.fn(), rpc: vi.fn() } }));
 vi.mock('../src/utils/paystack.js', () => ({ initiateTransfer: vi.fn() }));
 
 import { supabaseAdmin } from '../src/config/supabase.js';
@@ -35,20 +35,45 @@ describe('rider discovery pagination and authorization', () => {
     expect(supabaseAdmin.from).not.toHaveBeenCalled();
   });
 
-  it('applies paid-order filters and bounded range in SQL, with rider payout fields', async () => {
-    const query = queryWith({ data: [{ order_id: 'order1' }], count: 35, error: null });
+  it('uses the verified-area RPC to return only eligible paid rider orders', async () => {
+    supabaseAdmin.rpc.mockResolvedValue({
+      data: [{
+        order_id: 'order1',
+        status: 'pending',
+        updated_at: '2026-01-01T00:00:00.000Z',
+        orders: { id: 'order1', fulfillment_method: 'rider_delivery' },
+        total_count: 35,
+      }],
+      error: null,
+    });
     const res = response();
     const next = vi.fn();
     await listAvailableDeliveries({
-      profile: { role: 'delivery_agent', rider_approval_status: 'approved' },
+      user: { id: 'rider1' },
+      profile: {
+        role: 'delivery_agent',
+        rider_approval_status: 'approved',
+        rider_service_area_verified: true,
+      },
       query: { page: 2, limit: 20 },
     }, res, next);
-    expect(query.select.mock.calls[0][0]).toContain('rider_payout_amount');
-    expect(query.select.mock.calls[0][1]).toEqual({ count: 'exact' });
-    expect(query.eq).toHaveBeenCalledWith('orders.payment_status', 'paid');
-    expect(query.in).toHaveBeenCalledWith('orders.status', ['confirmed', 'preparing', 'out_for_delivery']);
-    expect(query.range).toHaveBeenCalledWith(20, 39);
-    expect(res.json).toHaveBeenCalledWith({ deliveries: [{ order_id: 'order1' }], total: 35, page: 2, limit: 20 });
+    expect(supabaseAdmin.rpc).toHaveBeenCalledWith('list_available_deliveries', {
+      p_rider_id: 'rider1',
+      p_page: 2,
+      p_limit: 20,
+    });
+    expect(supabaseAdmin.from).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith({
+      deliveries: [{
+        order_id: 'order1',
+        status: 'pending',
+        updated_at: '2026-01-01T00:00:00.000Z',
+        orders: { id: 'order1', fulfillment_method: 'rider_delivery' },
+      }],
+      total: 35,
+      page: 2,
+      limit: 20,
+    });
     expect(next).not.toHaveBeenCalled();
   });
   it('bounds active rider deliveries to the requested database page', async () => {

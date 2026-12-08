@@ -68,6 +68,12 @@ FOR EACH ROW EXECUTE FUNCTION public.guard_restaurant_service_area();
 
 -- This function is maintained for auth/profile synchronization and must not be
 -- directly callable as an unauthenticated or ordinary-user SECURITY DEFINER RPC.
-REVOKE ALL ON FUNCTION public.sync_profile_email_from_auth() FROM PUBLIC, anon, authenticated;
+DO $$
+BEGIN
+  IF to_regprocedure('public.sync_profile_email_from_auth()') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.sync_profile_email_from_auth() FROM PUBLIC, anon, authenticated';
+  END IF;
+END;
+$$;
 
 NOTIFY pgrst, 'reload schema';

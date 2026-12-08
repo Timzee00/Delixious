@@ -1,7 +1,12 @@
 import app from './app.js';
+import { getPaystackEnvironment } from './utils/paystack.js';
 import logger from './utils/logger.js';
 
 const PORT = process.env.PORT || 5000;
+
+if (process.env.PAYSTACK_EXPECTED_ENVIRONMENT) {
+  getPaystackEnvironment();
+}
 
 // ---------- Process-level monitoring ----------
 // A crashed process serving no requests is worse than a logged error, so

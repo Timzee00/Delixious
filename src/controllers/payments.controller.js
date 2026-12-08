@@ -345,15 +345,18 @@ export async function paystackWebhook(req, res, next) {
 export async function verifyPayment(req, res, next) {
   try {
     const { reference } = req.params;
-    const { data: payment } = await supabaseAdmin.from('payments').select('*').eq('reference', reference).maybeSingle();
+    const { data: payment, error: paymentError } = await supabaseAdmin
+      .from('payments').select('*').eq('reference', reference).maybeSingle();
+    if (paymentError) throw paymentError;
     if (!payment) return res.status(404).json({ error: 'Payment reference not found.' });
 
-    const { data: anOrder } = await supabaseAdmin
+    const { data: anOrder, error: orderLookupError } = await supabaseAdmin
       .from('orders')
       .select('user_id')
       .eq('checkout_group_id', payment.checkout_group_id)
       .limit(1)
       .maybeSingle();
+    if (orderLookupError) throw orderLookupError;
     if (!anOrder) return res.status(404).json({ error: 'No matching order exists for this payment.' });
     if (anOrder.user_id !== req.user.id && req.profile.role !== 'admin') return res.status(403).json({ error: 'You do not have access to this payment.' });
 
@@ -361,11 +364,20 @@ export async function verifyPayment(req, res, next) {
     if (!verification.status || verification.data?.reference !== reference) {
       return res.status(502).json({ error: 'Payment verification returned an invalid reference.' });
     }
+    assertPaystackPaymentEnvironment(verification.data, payment);
     if (verification.data.status === 'success') {
       await handleSuccessfulPayment(verification.data);
     } else if (verification.data.status === 'failed') {
-      await supabaseAdmin.from('payments').update({ status: 'failed', raw_response: verification.data }).eq('reference', reference).eq('status', 'pending');
-      await supabaseAdmin.from('orders').update({ payment_status: 'failed' }).eq('checkout_group_id', payment.checkout_group_id).eq('payment_status', 'pending');
+      const { error: paymentUpdateError } = await supabaseAdmin.from('payments')
+        .update({ status: 'failed', raw_response: verification.data })
+        .eq('reference', reference)
+        .eq('status', 'pending');
+      if (paymentUpdateError) throw paymentUpdateError;
+      const { error: orderUpdateError } = await supabaseAdmin.from('orders')
+        .update({ payment_status: 'failed' })
+        .eq('checkout_group_id', payment.checkout_group_id)
+        .eq('payment_status', 'pending');
+      if (orderUpdateError) throw orderUpdateError;
     }
 
     // A provider success does not necessarily mean our order bookkeeping
@@ -373,9 +385,11 @@ export async function verifyPayment(req, res, next) {
     const { data: finalPayment, error: finalError } = await supabaseAdmin
       .from('payments').select('status').eq('reference', reference).maybeSingle();
     if (finalError) throw finalError;
-    const status = verification.data.status === 'success' && finalPayment?.status !== 'success'
-      ? 'processing'
-      : verification.data.status;
+    const status = ['success', 'failed'].includes(finalPayment?.status)
+      ? finalPayment.status
+      : verification.data.status === 'success' || finalPayment?.status === 'processing'
+        ? 'processing'
+        : verification.data.status;
     res.json({ status });
   } catch (err) {
     next(err);

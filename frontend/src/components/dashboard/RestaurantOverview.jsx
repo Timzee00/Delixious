@@ -4,7 +4,7 @@ import Icon from '../ui/Icon.jsx';
 import SceneIllustration from '../ui/SceneIllustration.jsx';
 import { Button, InlineStatus } from '../ui/Primitives.jsx';
 
-const ACTIVE_STATUSES = 'pending,confirmed,preparing,out_for_delivery';
+const ACTIVE_STATUSES = 'pending,confirmed,preparing,ready_for_pickup,out_for_delivery';
 
 function Stat({ icon, label, value, detail, tone = 'neutral' }) {
   const styles = {

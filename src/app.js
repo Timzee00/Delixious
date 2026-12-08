@@ -1,8 +1,7 @@
-import adminRoutes from './routes/admin.routes.js';
-import walletRoutes from './routes/wallet.routes.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -12,21 +11,25 @@ import swaggerUi from 'swagger-ui-express';
 import dotenv from 'dotenv';
 import sharp from 'sharp';
 
+import adminRoutes from './routes/admin.routes.js';
 import authRoutes from './routes/auth.routes.js';
-import restaurantsRoutes from './routes/restaurants.routes.js';
-import menuItemsRoutes from './routes/menu.routes.js';
-import searchRoutes from './routes/search.routes.js';
-import uploadRoutes from './routes/upload.routes.js';
 import cartRoutes from './routes/cart.routes.js';
+import deliveryRoutes from './routes/delivery.routes.js';
+import favoritesRoutes from './routes/favorites.routes.js';
+import menuItemsRoutes from './routes/menu.routes.js';
+import notificationsRoutes from './routes/notifications.routes.js';
 import ordersRoutes from './routes/orders.routes.js';
 import paymentsRoutes from './routes/payments.routes.js';
-import deliveryRoutes from './routes/delivery.routes.js';
+import restaurantsRoutes from './routes/restaurants.routes.js';
 import reviewsRoutes from './routes/reviews.routes.js';
-import notificationsRoutes from './routes/notifications.routes.js';
-import favoritesRoutes from './routes/favorites.routes.js';
+import searchRoutes from './routes/search.routes.js';
+import uploadRoutes from './routes/upload.routes.js';
+import walletRoutes from './routes/wallet.routes.js';
+
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 import { csrfProtection } from './middleware/csrf.js';
 import { requestContext } from './middleware/requestContext.js';
+import { getFrontendOrigin } from './config/frontendOrigin.js';
 import logger from './utils/logger.js';
 import { supabaseAdmin } from './config/supabase.js';
 import {
@@ -84,7 +87,7 @@ async function getRestaurantSocialImage(meta) {
 app.set('trust proxy', 1);
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173', credentials: true }));
+app.use(cors({ origin: getFrontendOrigin(), credentials: true }));
 app.use(cookieParser());
 app.use(express.json({ limit: '2mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
 app.use(requestContext);
@@ -106,6 +109,19 @@ const limiter = rateLimit({
 app.use('/api', limiter);
 
 app.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
+async function readinessHandler(req, res) {
+  try {
+    const { error } = await supabaseAdmin.from('profiles').select('id').limit(1)
+      .abortSignal(AbortSignal.timeout(3000));
+    if (error) throw error;
+    return res.set('Cache-Control', 'no-store').json({ status: 'ready' });
+  } catch {
+    logger.warn('Readiness check failed', { dependency: 'supabase' });
+    return res.set('Cache-Control', 'no-store').status(503).json({ status: 'not_ready' });
+  }
+}
+app.get('/health/ready', readinessHandler);
+app.get('/api/health/ready', readinessHandler);
 
 const openapiDocument = JSON.parse(fs.readFileSync(path.join(__dirname, '../openapi.json'), 'utf-8'));
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapiDocument));
@@ -245,7 +261,8 @@ const frontendIndex = path.join(frontendDist, 'index.html');
 if (fs.existsSync(frontendIndex)) {
   app.use(express.static(frontendDist, { index: false }));
   app.get('*', (req, res, next) => {
-    if (req.path === '/health' || req.path.startsWith('/api/')) return next();
+    if (req.path === '/health' || req.path.startsWith('/health/') ||
+        req.path === '/api' || req.path.startsWith('/api/')) return next();
     return res.sendFile(frontendIndex);
   });
 } else {

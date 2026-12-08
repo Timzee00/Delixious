@@ -11,8 +11,10 @@ const STATUS_STYLES = {
   pending: 'bg-gold text-white',
   confirmed: 'bg-gold text-white',
   preparing: 'bg-gold text-white',
+  ready_for_pickup: 'bg-gold text-white',
   out_for_delivery: 'bg-pepper text-white',
   delivered: 'bg-jade text-white',
+  rejected: 'bg-danger text-white',
   cancelled: 'bg-ink-soft text-white',
 };
 
@@ -78,8 +80,8 @@ export default function OrderHistory() {
         <div>
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-pepper">YOUR FOOD JOURNEY</p>
           <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-ink">Your orders</h1>
-          <p className="mt-1 text-sm text-ink-soft">Follow every order from kitchen to doorstep.</p>
-          <p className="mt-2 max-w-lg text-xs leading-5 text-ink-soft">Orders from multi-restaurant checkouts appear separately. After each order is delivered, you can review that restaurant independently.</p>
+          <p className="mt-1 text-sm text-ink-soft">Follow every order from preparation to pickup or delivery.</p>
+          <p className="mt-2 max-w-lg text-xs leading-5 text-ink-soft">Orders from multi-restaurant checkouts appear separately. After each order is fulfilled, you can review that restaurant independently.</p>
         </div>
         <div className="hidden sm:block"><SceneIllustration scene="delivery" className="h-24 w-32" /></div>
       </div>
@@ -97,6 +99,11 @@ export default function OrderHistory() {
             <div className="space-y-3">
               {orders.map(order => {
                 const review = orderReview(order);
+                const fulfillmentLabel = order.fulfillment_method === 'pickup'
+                  ? 'Pickup'
+                  : order.fulfillment_method === 'restaurant_delivery'
+                    ? 'Restaurant-managed delivery'
+                    : 'Independent rider delivery';
                 return (
                   <article key={order.id} className="ticket p-4 transition-shadow hover:shadow-md">
                     <Link to={'/orders/' + order.id} className="block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pepper">
@@ -110,6 +117,7 @@ export default function OrderHistory() {
                         <span>{new Date(order.created_at).toLocaleDateString()}</span>
                         <span className="font-mono font-semibold text-ink">{formatNaira(order.total_amount)}</span>
                       </div>
+                      <span className="mt-2 inline-flex rounded-full bg-sand px-2.5 py-1 text-[10px] font-semibold text-ink-soft">{fulfillmentLabel}</span>
                       <span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-pepper">View order <span aria-hidden="true">→</span></span>
                     </Link>
 

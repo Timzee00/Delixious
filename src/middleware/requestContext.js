@@ -7,7 +7,7 @@ export function getRequestRouteLabel(req) {
   const template = req.route?.path;
   if (template) return `${req.baseUrl || ''}${template}`;
   // Unknown routes are grouped, not logged with attacker-controlled raw URLs.
-  return req.path === '/health' ? '/health' : 'unmatched';
+  return ['/health', '/health/ready'].includes(req.path) ? req.path : 'unmatched';
 }
 
 export function requestContext(req, res, next) {

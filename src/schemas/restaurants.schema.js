@@ -2,10 +2,23 @@ import { z } from 'zod';
 
 export const BUSINESS_TYPES = ["restaurant","bakery","cakes_desserts","parfait_yogurt","snacks_small_chops","ice_cream_frozen","drinks_beverages","catering","grocery_foods"] ;
 
+export const OPENING_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
 const businessTypesSchema = z.array(z.enum(BUSINESS_TYPES))
   .min(1, 'Choose at least one business type.')
   .max(3, 'A food business can select up to three business types.')
   .refine(types => new Set(types).size === types.length, 'Business types must be unique.');
+
+const openingTimeSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use a valid 24-hour time.');
+const openingDaySchema = z.object({
+  open: openingTimeSchema,
+  close: openingTimeSchema,
+}).strict().refine(hours => hours.open !== hours.close, {
+  message: 'Opening and closing times must be different.',
+});
+export const openingHoursSchema = z.object(
+  Object.fromEntries(OPENING_DAYS.map(day => [day, z.union([openingDaySchema, z.null()]).optional()])),
+).strict();
 
 export const createRestaurantSchema = z.object({
   name: z.string().trim().min(1, 'name is required.').max(120),
@@ -19,6 +32,7 @@ export const createRestaurantSchema = z.object({
   service_radius_km: z.coerce.number().finite().min(1).max(300).optional(),
   logo_url: z.string().url().optional().or(z.literal('')),
   cover_image_url: z.string().url().optional().or(z.literal('')),
+  opening_hours: openingHoursSchema.optional(),
 });
 
 export const updateRestaurantSchema = createRestaurantSchema.partial();

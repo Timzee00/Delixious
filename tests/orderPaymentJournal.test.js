@@ -48,5 +48,8 @@ describe('order payment journal allocation', () => {
     expect(() => buildOrderPaymentJournal(payment, [{
       ...orders[0], platform_commission: 'NaN',
     }])).toThrow(/Invalid platform commission/i);
+    expect(() => buildOrderPaymentJournal(payment, [{
+      ...orders[0], platform_commission: 1000.001,
+    }])).toThrow(/Invalid platform commission/i);
   });
 });

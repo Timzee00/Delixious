@@ -1,6 +1,6 @@
 # Delixious — Full-stack repository
 
-The **React/Vite frontend and Express backend are now in one repository**. See [FULLSTACK_SETUP.md](FULLSTACK_SETUP.md) for setup, testing, and deployment instructions.
+The **React/Vite frontend and Express backend are now in one repository**. See [FULLSTACK_SETUP.md](FULLSTACK_SETUP.md) for setup and [STAGING_RUNBOOK.md](STAGING_RUNBOOK.md) for environment-isolated staging, validation, and rollback guidance.
 
 ---
 
@@ -16,9 +16,15 @@ automated tests, and OpenAPI docs.
 ## 1. Set up Supabase
 
 1. Create a free project at https://supabase.com
-2. Go to **SQL Editor** → paste the contents of `supabase/schema.sql` → **Run**.
-   This creates every table, trigger, RLS policy, and the Realtime publication
-   for live delivery tracking.
+2. For a **new, empty Supabase project**, run `supabase/schema.sql` once as the
+   baseline, then run every SQL file in `supabase/Migration/` in ascending
+   numeric filename order (currently `002` through `032`; the numbering gaps
+   are intentional). Do not start the application until the entire sequence
+   completes. The base file alone is not the current application schema.
+   For an existing database, do not rerun `schema.sql`: back up the database,
+   validate the pending migrations on staging, then apply only migrations not
+   already applied, in order. These instructions do not authorize running
+   migrations against production.
 3. Go to **Project Settings → API** and copy:
    - Project URL → `SUPABASE_URL`
    - `anon` `public` key → `SUPABASE_ANON_KEY`
@@ -29,29 +35,48 @@ automated tests, and OpenAPI docs.
 ## 2. Set up Paystack
 
 1. Create an account at https://paystack.com
-2. Go to **Settings → API Keys & Webhooks** and copy your secret/public keys into `.env`.
+2. Go to **Settings → API Keys & Webhooks** and use test-mode keys in local
+   development. Do not copy live keys into a development or staging environment.
 3. Set your webhook URL to `https://your-deployed-backend/api/payments/webhook`
    once deployed (see the ngrok note further down for local testing).
 
 ## 3. Local setup
 
+Use Node.js 20.19.0 (see `.nvmrc`) and install both lockfiles:
+
 ```bash
 cp .env.example .env
-# fill in the values from steps 1-2 above
-npm install
+cp frontend/.env.example frontend/.env
+# set isolated Supabase values; keep Paystack in test mode
+npm ci --include=dev
+npm ci --include=dev --prefix frontend
+```
+
+Start the backend and frontend in separate terminals:
+
+```bash
+# Terminal A
 npm run dev
 ```
 
-Server runs at `http://localhost:5000`. Check `GET /health`. Full interactive
-API docs (Swagger UI) are at `http://localhost:5000/api/docs`.
-
 ```bash
-npm test
+# Terminal B
+npm run dev:frontend
 ```
 
-Runs the automated test suite (28 tests: validation schemas, CSRF middleware,
-and integration tests against the real Express app - some with a mocked
-Supabase client so they run without any real credentials or network access).
+The backend runs at `http://localhost:5000`; `GET /health` checks liveness and
+`GET /health/ready` checks Supabase readiness. Full API docs (Swagger UI) are
+at `http://localhost:5000/api/docs`. The browser calls same-origin `/api`;
+Vite proxies to `API_PROXY_TARGET` (default `http://localhost:5000`).
+
+```bash
+npm run test:local
+```
+
+Runs backend tests, frontend tests, and a frontend build locally without
+GitHub Actions. It stops on the first failure and does not install packages.
+See [STAGING_RUNBOOK.md](STAGING_RUNBOOK.md) for staging configuration and
+rollback instructions.
 
 ## 4. Authentication architecture
 
@@ -169,7 +194,7 @@ consistent, and in one place per resource.
 | POST   | /api/orders/checkout           | Yes                           | Converts cart → order, initializes Paystack payment |
 | GET    | /api/orders                    | Yes                           | Your order history (paginated)                   |
 | GET    | /api/orders/:id                 | Yes (customer/owner/admin)   | Order detail                                      |
-| PATCH  | /api/orders/:id/status          | Yes (restaurant owner/admin) | Advance order status                              |
+| PATCH  | /api/orders/:id/status          | Yes (restaurant owner/admin) | Apply a valid restaurant order lifecycle transition |
 | PATCH  | /api/orders/:id/cancel          | Yes (customer)                | Cancel while still pending/confirmed              |
 
 **Payments**
@@ -209,11 +234,23 @@ via Supabase Realtime instead of polling.
 | DELETE | /api/notifications/:id                  | Yes  | Delete one                                  |
 
 ### Checkout flow, end to end
-1. Frontend calls `POST /api/orders/checkout` with `delivery_address` (+ optional lat/lng).
-2. Backend creates the order, snapshots cart items into `order_items`, clears the cart, and initializes a Paystack transaction.
-3. Frontend redirects the browser to the returned `authorization_url`.
-4. Paystack redirects back to `FRONTEND_URL/order-confirmation`. The frontend calls `GET /api/payments/verify/:reference` there as an immediate check.
-5. In parallel, Paystack calls `POST /api/payments/webhook` - the actual source of truth (idempotent, so both paths converge safely).
+1. Frontend calls `POST /api/orders/checkout` with a unique `Idempotency-Key` header and a `fulfillment_method`: `pickup`, `restaurant_delivery`, or `rider_delivery`. Reuse the same key and body for retries. Pickup needs no delivery location; both delivery options require an address, state, and coordinates.
+2. Backend validates catalog prices and, for delivery, the service area and delivery-zone fee. It snapshots the order and fulfilment details, clears the cart, and initializes a Paystack transaction using server-calculated totals.
+3. Pickup has no delivery fee or rider allocation. Restaurant-managed delivery allocates the zone-based delivery fee to the restaurant; independent rider delivery retains rider payout and tracking.
+4. Frontend redirects the browser to the returned `authorization_url`.
+5. Paystack redirects back to `FRONTEND_URL/order-confirmation`. The frontend calls `GET /api/payments/verify/:reference` there as an immediate check.
+6. In parallel, Paystack calls `POST /api/payments/webhook` - the actual source of truth (idempotent, so both paths converge safely).
+
+### Restaurant order lifecycle
+
+Restaurants can accept or reject a paid pending order, move accepted orders into preparation, and then manage fulfilment: pickup orders move to ready and collected; restaurant-managed deliveries move out for delivery and delivered. Independent rider delivery stays under the assigned rider's delivery-status endpoint. Backend ownership checks and compare-and-set updates reject unauthorized, invalid, or duplicate transitions. Order status notifications are inserted transactionally by the database. Rejecting a paid order does not automatically refund it; the customer is directed to support for manual payment reconciliation.
+
+Use a Paystack test secret (`sk_test_...`) for development and test runs. The
+backend rejects unrecognized key prefixes and records whether each payment is
+test or live. Do not set `ENABLE_AUTOMATIC_RIDER_PAYOUTS=true` or use live keys
+for this pilot without a separately approved settlement and reconciliation
+plan. Refunds and disputes currently require manual financial review; see
+[PAYMENT-FINANCIAL-RISKS.md](PAYMENT-FINANCIAL-RISKS.md).
 
 ## 7. Image optimization
 
@@ -264,7 +301,7 @@ delixious-backend/
 │   ├── controllers/                  # one per resource
 │   └── routes/                       # one per resource, wires validation + auth + controller
 ├── tests/                            # vitest + supertest (28 tests)
-├── supabase/schema.sql                # full DB schema + RLS policies + Realtime publication
+├── supabase/schema.sql                # base tables + baseline RLS and Realtime setup
 ├── openapi.json                      # served at /api/docs
 ├── vitest.config.js
 ├── .env.example
@@ -287,10 +324,11 @@ before going live.
   Environment; free instances sleep after inactivity, so consider a
   cron-job.org ping to keep it warm). Set `NODE_ENV=production` there (only
   there - see the warning in `.env.example` about local dev).
-- **Frontend**: Netlify or Vercel - point its `VITE_API_URL` at your deployed
-  Render URL, and make sure this backend's `FRONTEND_URL` matches the deployed
-  frontend's origin exactly (needed for CORS-with-credentials and the
-  Paystack callback URL).
+- **Frontend**: Keep browser API calls on same-origin `/api`. For Netlify,
+  configure `DELIXIOUS_API_ORIGIN` per site so its generated proxy targets the
+  matching backend environment. Set the backend `FRONTEND_URL` to the exact
+  deployed HTTPS frontend origin for credentialed CORS and payment callbacks.
+  Do not set `VITE_API_URL`.
 
 ## Known trade-offs (documented, not hidden)
 

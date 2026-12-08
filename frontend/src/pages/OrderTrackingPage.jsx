@@ -7,12 +7,20 @@ import ConfirmModal from '../components/ConfirmModal.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import SceneIllustration from '../components/ui/SceneIllustration.jsx';
 
-const STEPS = [
+const DELIVERY_STEPS = [
   { id: 'pending', label: 'Placed', icon: 'receipt-text' },
   { id: 'confirmed', label: 'Accepted', icon: 'circle-check' },
   { id: 'preparing', label: 'Cooking', icon: 'chef-hat' },
   { id: 'out_for_delivery', label: 'On the way', icon: 'bike' },
   { id: 'delivered', label: 'Delivered', icon: 'package-check' },
+];
+
+const PICKUP_STEPS = [
+  { id: 'pending', label: 'Placed', icon: 'receipt-text' },
+  { id: 'confirmed', label: 'Accepted', icon: 'circle-check' },
+  { id: 'preparing', label: 'Preparing', icon: 'chef-hat' },
+  { id: 'ready_for_pickup', label: 'Ready', icon: 'package-check' },
+  { id: 'delivered', label: 'Collected', icon: 'package-check' },
 ];
 
 export default function OrderTrackingPage() {
@@ -124,8 +132,13 @@ export default function OrderTrackingPage() {
     );
   }
 
-  const stepIndex = STEPS.findIndex(step => step.id === order.status);
+  const fulfillmentMethod = order.fulfillment_method || 'rider_delivery';
+  const isPickup = fulfillmentMethod === 'pickup';
+  const steps = isPickup ? PICKUP_STEPS : DELIVERY_STEPS;
+  const stepIndex = steps.findIndex(step => step.id === order.status);
   const isCancelled = order.status === 'cancelled';
+  const isRejected = order.status === 'rejected';
+  const isTerminal = isCancelled || isRejected;
   const canCancel = ['pending', 'confirmed'].includes(order.status)
     && ['pending', 'failed'].includes(order.payment_status)
     && !order.payment_reference;
@@ -153,19 +166,19 @@ export default function OrderTrackingPage() {
         {error && <p className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
 
         <div className="mt-5 flex items-center gap-4 rounded-2xl bg-sand/70 p-3 sm:p-4">
-          <SceneIllustration scene={isCancelled ? 'unavailable' : order.status === 'delivered' ? 'success' : order.status === 'out_for_delivery' ? 'delivery' : 'kitchen'} className="h-20 w-28 shrink-0 sm:h-24 sm:w-32"/>
+          <SceneIllustration scene={isTerminal ? 'unavailable' : order.status === 'delivered' ? 'success' : order.status === 'out_for_delivery' ? 'delivery' : 'kitchen'} className="h-20 w-28 shrink-0 sm:h-24 sm:w-32"/>
           <div className="min-w-0">
-            <p className="font-display text-base font-bold capitalize text-ink">{isCancelled ? 'Order cancelled' : order.status === 'out_for_delivery' ? 'Your meal is on the way' : order.status === 'delivered' ? 'Delivered successfully' : order.status === 'preparing' ? 'The kitchen is preparing your meal' : order.status === 'confirmed' ? 'The restaurant accepted your order' : 'Order received'}</p>
-            <p className="mt-1 text-xs leading-5 text-ink-soft">{isCancelled ? 'This order is no longer active.' : order.status === 'delivered' ? 'We hope you enjoyed your meal.' : 'Track the steps below for the latest confirmed status.'}</p>
+            <p className="font-display text-base font-bold capitalize text-ink">{isRejected ? 'The restaurant could not accept your order' : isCancelled ? 'Order cancelled' : order.status === 'ready_for_pickup' ? 'Your order is ready for pickup' : order.status === 'out_for_delivery' ? 'Your meal is on the way' : order.status === 'delivered' ? isPickup ? 'Picked up successfully' : 'Delivered successfully' : order.status === 'preparing' ? 'The kitchen is preparing your meal' : order.status === 'confirmed' ? 'The restaurant accepted your order' : 'Order received'}</p>
+            <p className="mt-1 text-xs leading-5 text-ink-soft">{isRejected ? 'Contact support about payment assistance. A restaurant rejection does not automatically refund your payment.' : isCancelled ? 'This order is no longer active.' : order.status === 'ready_for_pickup' ? 'You can collect your order from the restaurant.' : order.status === 'delivered' ? isPickup ? 'Your order has been collected. We hope you enjoy it.' : 'We hope you enjoyed your meal.' : 'Track the steps below for the latest confirmed status.'}</p>
           </div>
         </div>
 
-        {isCancelled ? (
-          <p className="mt-4 rounded-lg bg-ink-soft/10 px-3 py-2 text-sm text-ink-soft">This order was cancelled.</p>
+        {isTerminal ? (
+          <p className="mt-4 rounded-lg bg-ink-soft/10 px-3 py-2 text-sm text-ink-soft">{isRejected ? 'This order was rejected by the restaurant.' : 'This order was cancelled.'}</p>
         ) : (
           <div className="mt-6">
             <div className="grid grid-cols-5 gap-2">
-              {STEPS.map((step, index) => {
+              {steps.map((step, index) => {
                 const complete = index <= stepIndex;
                 return (
                   <div key={step.id} className="flex min-w-0 flex-col items-center text-center">
@@ -178,12 +191,21 @@ export default function OrderTrackingPage() {
               })}
             </div>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-hairline">
-              <div className="h-full rounded-full bg-pepper transition-all" style={{ width: (Math.max(0, stepIndex) / (STEPS.length - 1) * 100) + '%' }}/>
+              <div className="h-full rounded-full bg-pepper transition-all" style={{ width: (Math.max(0, stepIndex) / (steps.length - 1) * 100) + '%' }}/>
             </div>
           </div>
         )}
 
-        {tracking && !isCancelled && (
+        <div className="ticket-divider mt-6 pt-4">
+          <p className="text-sm font-semibold text-ink">{isPickup ? 'Pickup' : fulfillmentMethod === 'restaurant_delivery' ? 'Restaurant-managed delivery' : 'Independent rider delivery'}</p>
+          {isPickup
+            ? <p className="mt-1 text-sm text-ink-soft">Collect your order from {order.restaurants?.address || order.restaurants?.name || 'the restaurant'}.</p>
+            : fulfillmentMethod === 'restaurant_delivery'
+              ? <p className="mt-1 text-sm text-ink-soft">The restaurant is arranging delivery to {order.delivery_address}.</p>
+              : <p className="mt-1 text-sm text-ink-soft">Delivering to: {order.delivery_address}</p>}
+        </div>
+
+        {tracking && !isTerminal && (
           <div className="ticket-divider mt-6 pt-4">
             <p className="text-sm text-ink-soft">
               Delivery status: <span className="font-semibold text-ink">{tracking.status.replace(/_/g, ' ')}</span>
@@ -213,7 +235,7 @@ export default function OrderTrackingPage() {
               </div>
             ))}
           </div>
-          <p className="mt-2 text-xs text-ink-soft">Delivering to: {order.delivery_address}</p>
+          <p className="mt-2 text-xs text-ink-soft">{isPickup ? 'Pickup from: ' + (order.restaurants?.address || order.restaurants?.name || 'restaurant') : 'Delivering to: ' + order.delivery_address}</p>
         </div>
 
         {canCancel && (

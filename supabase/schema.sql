@@ -1,67 +1,99 @@
--- ============================================================
--- Delixious - Production Database Schema (Supabase / Postgres)
--- Run this whole file in the Supabase SQL Editor once, on a
--- fresh project. Safe to re-run thanks to IF NOT EXISTS guards
--- on most objects (policies/triggers are dropped & recreated).
--- ============================================================
+-- Delixious base schema for a new, empty Supabase project.
+-- Apply every file in supabase/Migration/ in ascending numeric order after
+-- this file. This is not a current-schema snapshot and must not be rerun over
+-- an existing installation.
 
--- ---------- Extensions ----------
-create extension if not exists "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- ---------- Reusable: updated_at trigger ----------
-create or replace function public.set_updated_at()
-returns trigger as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$ language plpgsql;
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.updated_at = pg_catalog.now();
+  RETURN NEW;
+END;
+$$;
 
--- ============================================================
--- PROFILES  (1:1 extension of auth.users)
--- ============================================================
-create table if not exists public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  full_name text not null,
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name text NOT NULL,
+  email text,
   phone text,
-  role text not null default 'customer' check (role in ('customer','restaurant_owner','delivery_agent','admin')),
+  role text NOT NULL DEFAULT 'customer'
+    CHECK (role IN ('customer', 'restaurant_owner', 'delivery_agent', 'admin')),
   avatar_url text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-drop trigger if exists trg_profiles_updated_at on public.profiles;
-create trigger trg_profiles_updated_at before update on public.profiles
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
+CREATE TRIGGER trg_profiles_updated_at
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- Auto-create a profile row whenever a new auth user signs up
-create or replace function public.handle_new_user()
-returns trigger as $$
-begin
-  insert into public.profiles (id, full_name, phone, role)
-  values (
-    new.id,
-    coalesce(new.raw_user_meta_data->>'full_name', 'New User'),
-    new.raw_user_meta_data->>'phone',
-    coalesce(new.raw_user_meta_data->>'role', 'customer')
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  requested_role text;
+BEGIN
+  requested_role := NEW.raw_user_meta_data->>'role';
+
+  INSERT INTO public.profiles (id, full_name, email, phone, role)
+  VALUES (
+    NEW.id,
+    COALESCE(NULLIF(pg_catalog.btrim(NEW.raw_user_meta_data->>'full_name'), ''), 'New User'),
+    NEW.email,
+    NULLIF(NEW.raw_user_meta_data->>'phone', ''),
+    CASE
+      WHEN requested_role IN ('restaurant_owner', 'delivery_agent') THEN requested_role
+      ELSE 'customer'
+    END
   )
-  on conflict (id) do nothing;
-  return new;
-end;
-$$ language plpgsql security definer;
+  ON CONFLICT (id) DO NOTHING;
 
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
+  RETURN NEW;
+END;
+$$;
 
--- ============================================================
--- RESTAURANTS
--- ============================================================
-create table if not exists public.restaurants (
-  id uuid primary key default uuid_generate_v4(),
-  owner_id uuid not null references public.profiles(id) on delete cascade,
-  name text not null,
+CREATE OR REPLACE FUNCTION public.sync_profile_email_from_auth()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.profiles
+  SET email = NEW.email
+  WHERE id = NEW.id;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_profile_email_from_auth() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+DROP TRIGGER IF EXISTS sync_profile_email_after_auth_email_update ON auth.users;
+CREATE TRIGGER sync_profile_email_after_auth_email_update
+  AFTER UPDATE OF email ON auth.users
+  FOR EACH ROW
+  WHEN (OLD.email IS DISTINCT FROM NEW.email)
+  EXECUTE FUNCTION public.sync_profile_email_from_auth();
+
+CREATE TABLE IF NOT EXISTS public.restaurants (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  owner_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  name text NOT NULL,
   description text,
   cuisine_type text,
   address text,
@@ -69,604 +101,366 @@ create table if not exists public.restaurants (
   lng double precision,
   logo_url text,
   cover_image_url text,
-  business_types text[] not null default ARRAY['restaurant']::text[] CHECK (
-    cardinality(business_types) BETWEEN 1 AND 3
-    AND business_types <@ ARRAY[
-      'restaurant','bakery','cakes_desserts','parfait_yogurt',
-      'snacks_small_chops','ice_cream_frozen','drinks_beverages',
-      'catering','grocery_foods'
-    ]::text[]
-    AND (cardinality(business_types) < 2 OR business_types[1] <> business_types[2])
-    AND (cardinality(business_types) < 3 OR business_types[1] <> business_types[3])
-    AND (cardinality(business_types) < 3 OR business_types[2] <> business_types[3])
-  ),
-  slug text not null CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*
-  is_open boolean not null default true,
-  rating_avg numeric(2,1) not null default 0,
-  rating_count integer not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  business_types text[] NOT NULL DEFAULT ARRAY['restaurant']::text[]
+    CHECK (
+      cardinality(business_types) BETWEEN 1 AND 3
+      AND business_types <@ ARRAY[
+        'restaurant', 'bakery', 'cakes_desserts', 'parfait_yogurt',
+        'snacks_small_chops', 'ice_cream_frozen', 'drinks_beverages',
+        'catering', 'grocery_foods'
+      ]::text[]
+      AND (cardinality(business_types) < 2 OR business_types[1] <> business_types[2])
+      AND (cardinality(business_types) < 3 OR business_types[1] <> business_types[3])
+      AND (cardinality(business_types) < 3 OR business_types[2] <> business_types[3])
+    ),
+  slug text NOT NULL CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  is_open boolean NOT NULL DEFAULT true,
+  opening_hours jsonb NOT NULL DEFAULT '{}'::jsonb,
+  CONSTRAINT restaurants_opening_hours_object_check
+    CHECK (jsonb_typeof(opening_hours) = 'object'),
+  rating_avg numeric(2, 1) NOT NULL DEFAULT 0,
+  rating_count integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-drop trigger if exists trg_restaurants_updated_at on public.restaurants;
-create trigger trg_restaurants_updated_at before update on public.restaurants
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_restaurants_updated_at ON public.restaurants;
+CREATE TRIGGER trg_restaurants_updated_at
+  BEFORE UPDATE ON public.restaurants
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-create index if not exists idx_restaurants_owner on public.restaurants(owner_id);
+CREATE INDEX IF NOT EXISTS idx_restaurants_owner ON public.restaurants(owner_id);
 
--- ============================================================
--- MENU ITEMS
--- ============================================================
-create table if not exists public.menu_items (
-  id uuid primary key default uuid_generate_v4(),
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  name text not null,
+CREATE TABLE IF NOT EXISTS public.menu_items (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
+  name text NOT NULL,
   description text,
-  price numeric(10,2) not null check (price >= 0),
+  price numeric(10, 2) NOT NULL CHECK (price >= 0),
   image_url text,
   category text,
-  is_available boolean not null default true,
-  search_vector tsvector generated always as (
-    setweight(to_tsvector('simple', coalesce(name, '')), 'A')
-    || setweight(to_tsvector('simple', coalesce(description, '')), 'B')
-    || setweight(to_tsvector('simple', coalesce(category, '')), 'C')
-  ) stored,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  is_available boolean NOT NULL DEFAULT true,
+  search_vector tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('simple', COALESCE(name, '')), 'A')
+    || setweight(to_tsvector('simple', COALESCE(description, '')), 'B')
+    || setweight(to_tsvector('simple', COALESCE(category, '')), 'C')
+  ) STORED,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-drop trigger if exists trg_menu_items_updated_at on public.menu_items;
-create trigger trg_menu_items_updated_at before update on public.menu_items
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_menu_items_updated_at ON public.menu_items;
+CREATE TRIGGER trg_menu_items_updated_at
+  BEFORE UPDATE ON public.menu_items
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-create index if not exists idx_menu_items_restaurant on public.menu_items(restaurant_id);
+CREATE INDEX IF NOT EXISTS idx_menu_items_restaurant ON public.menu_items(restaurant_id);
 
--- ============================================================
--- CARTS + CART ITEMS  (one active cart per user per restaurant)
--- ============================================================
-create table if not exists public.carts (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (user_id, restaurant_id)
+CREATE TABLE IF NOT EXISTS public.carts (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  UNIQUE (user_id, restaurant_id)
 );
 
-drop trigger if exists trg_carts_updated_at on public.carts;
-create trigger trg_carts_updated_at before update on public.carts
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_carts_updated_at ON public.carts;
+CREATE TRIGGER trg_carts_updated_at
+  BEFORE UPDATE ON public.carts
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-create table if not exists public.cart_items (
-  id uuid primary key default uuid_generate_v4(),
-  cart_id uuid not null references public.carts(id) on delete cascade,
-  menu_item_id uuid not null references public.menu_items(id) on delete cascade,
-  quantity integer not null default 1 check (quantity > 0),
+CREATE TABLE IF NOT EXISTS public.cart_items (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  cart_id uuid NOT NULL REFERENCES public.carts(id) ON DELETE CASCADE,
+  menu_item_id uuid NOT NULL REFERENCES public.menu_items(id) ON DELETE CASCADE,
+  quantity integer NOT NULL DEFAULT 1 CHECK (quantity > 0),
   special_instructions text,
-  created_at timestamptz not null default now(),
-  unique (cart_id, menu_item_id)
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  UNIQUE (cart_id, menu_item_id)
 );
 
--- ============================================================
--- ORDERS + ORDER ITEMS
--- ============================================================
-create table if not exists public.orders (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete restrict,
-  restaurant_id uuid not null references public.restaurants(id) on delete restrict,
-  status text not null default 'pending' check (status in
-    ('pending','confirmed','preparing','out_for_delivery','delivered','cancelled')),
-  subtotal numeric(10,2) not null default 0,
-  delivery_fee numeric(10,2) not null default 0,
-  total_amount numeric(10,2) not null default 0,
-  delivery_address text not null,
+CREATE TABLE IF NOT EXISTS public.orders (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE RESTRICT,
+  status text NOT NULL DEFAULT 'pending'
+    CONSTRAINT orders_status_check
+    CHECK (status IN ('pending', 'confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'delivered', 'rejected', 'cancelled')),
+  fulfillment_method text NOT NULL DEFAULT 'rider_delivery'
+    CHECK (fulfillment_method IN ('pickup', 'restaurant_delivery', 'rider_delivery')),
+  subtotal numeric(10, 2) NOT NULL DEFAULT 0,
+  delivery_fee numeric(10, 2) NOT NULL DEFAULT 0,
+  total_amount numeric(10, 2) NOT NULL DEFAULT 0,
+  delivery_address text,
   delivery_lat double precision,
   delivery_lng double precision,
-  payment_status text not null default 'pending' check (payment_status in
-    ('pending','paid','failed','refunded')),
+  payment_status text NOT NULL DEFAULT 'pending'
+    CHECK (payment_status IN ('pending', 'paid', 'failed', 'refunded')),
   payment_reference text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-drop trigger if exists trg_orders_updated_at on public.orders;
-create trigger trg_orders_updated_at before update on public.orders
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_orders_updated_at ON public.orders;
+CREATE TRIGGER trg_orders_updated_at
+  BEFORE UPDATE ON public.orders
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
-create index if not exists idx_orders_user on public.orders(user_id);
-create index if not exists idx_orders_restaurant on public.orders(restaurant_id);
-create index if not exists idx_orders_status on public.orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON public.orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_restaurant ON public.orders(restaurant_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders(status);
 
-create table if not exists public.order_items (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade,
-  menu_item_id uuid references public.menu_items(id) on delete set null,
-  name_snapshot text not null,
-  price_snapshot numeric(10,2) not null,
-  quantity integer not null check (quantity > 0),
-  subtotal numeric(10,2) not null
+CREATE TABLE IF NOT EXISTS public.order_items (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  menu_item_id uuid REFERENCES public.menu_items(id) ON DELETE SET NULL,
+  name_snapshot text NOT NULL,
+  price_snapshot numeric(10, 2) NOT NULL,
+  quantity integer NOT NULL CHECK (quantity > 0),
+  subtotal numeric(10, 2) NOT NULL
 );
 
--- ============================================================
--- PAYMENTS
--- ============================================================
-create table if not exists public.payments (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade,
-  provider text not null default 'paystack',
-  reference text not null unique,
-  amount numeric(10,2) not null,
-  status text not null default 'pending' check (status in ('pending','success','failed')),
+CREATE TABLE IF NOT EXISTS public.payments (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+  provider text NOT NULL DEFAULT 'paystack',
+  reference text NOT NULL UNIQUE,
+  amount numeric(10, 2) NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'success', 'failed')),
   raw_response jsonb,
-  created_at timestamptz not null default now()
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-create index if not exists idx_payments_order on public.payments(order_id);
+CREATE INDEX IF NOT EXISTS idx_payments_order ON public.payments(order_id);
 
--- ============================================================
--- DELIVERY TRACKING
--- ============================================================
-create table if not exists public.delivery_tracking (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade unique,
-  delivery_agent_id uuid references public.profiles(id) on delete set null,
+CREATE TABLE IF NOT EXISTS public.delivery_tracking (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE UNIQUE,
+  delivery_agent_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   current_lat double precision,
   current_lng double precision,
-  status text not null default 'assigned' check (status in
-    ('assigned','picked_up','en_route','delivered')),
-  updated_at timestamptz not null default now()
+  status text NOT NULL DEFAULT 'assigned'
+    CHECK (status IN ('assigned', 'picked_up', 'en_route', 'delivered')),
+  updated_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-drop trigger if exists trg_delivery_tracking_updated_at on public.delivery_tracking;
-create trigger trg_delivery_tracking_updated_at before update on public.delivery_tracking
-  for each row execute function public.set_updated_at();
+DROP TRIGGER IF EXISTS trg_delivery_tracking_updated_at ON public.delivery_tracking;
+CREATE TRIGGER trg_delivery_tracking_updated_at
+  BEFORE UPDATE ON public.delivery_tracking
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- ============================================================
--- REVIEWS
--- ============================================================
-create table if not exists public.reviews (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade unique,
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  rating integer not null check (rating between 1 and 5),
+CREATE TABLE IF NOT EXISTS public.reviews (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  order_id uuid NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE UNIQUE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  restaurant_id uuid NOT NULL REFERENCES public.restaurants(id) ON DELETE CASCADE,
+  rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
   comment text,
-  created_at timestamptz not null default now()
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-create index if not exists idx_reviews_restaurant on public.reviews(restaurant_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_restaurant ON public.reviews(restaurant_id);
 
--- Keep restaurant rating_avg/rating_count in sync automatically
-create or replace function public.refresh_restaurant_rating()
-returns trigger as $$
-begin
-  update public.restaurants r
-  set rating_count = sub.cnt,
-      rating_avg = sub.avg_rating
-  from (
-    select restaurant_id, count(*) as cnt, round(avg(rating)::numeric, 1) as avg_rating
-    from public.reviews
-    where restaurant_id = coalesce(new.restaurant_id, old.restaurant_id)
-    group by restaurant_id
-  ) sub
-  where r.id = sub.restaurant_id;
-  return null;
-end;
-$$ language plpgsql security definer;
+CREATE OR REPLACE FUNCTION public.refresh_restaurant_rating()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.restaurants AS restaurant
+  SET rating_count = aggregate.count,
+      rating_avg = aggregate.average
+  FROM (
+    SELECT restaurant_id,
+           count(*) AS count,
+           round(avg(rating)::numeric, 1) AS average
+    FROM public.reviews
+    WHERE restaurant_id = COALESCE(NEW.restaurant_id, OLD.restaurant_id)
+    GROUP BY restaurant_id
+  ) AS aggregate
+  WHERE restaurant.id = aggregate.restaurant_id;
+  RETURN NULL;
+END;
+$$;
 
-drop trigger if exists trg_reviews_refresh_rating on public.reviews;
-create trigger trg_reviews_refresh_rating
-  after insert or update or delete on public.reviews
-  for each row execute function public.refresh_restaurant_rating();
+REVOKE ALL ON FUNCTION public.refresh_restaurant_rating() FROM PUBLIC, anon, authenticated;
 
--- ============================================================
--- NOTIFICATIONS
--- ============================================================
-create table if not exists public.notifications (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  title text not null,
+DROP TRIGGER IF EXISTS trg_reviews_refresh_rating ON public.reviews;
+CREATE TRIGGER trg_reviews_refresh_rating
+  AFTER INSERT OR UPDATE OR DELETE ON public.reviews
+  FOR EACH ROW EXECUTE FUNCTION public.refresh_restaurant_rating();
+
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  title text NOT NULL,
   body text,
-  type text not null default 'general' check (type in
-    ('general','order_update','payment','promo')),
-  is_read boolean not null default false,
-  created_at timestamptz not null default now()
+  type text NOT NULL DEFAULT 'general'
+    CHECK (type IN ('general', 'order_update', 'payment', 'promo')),
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now()
 );
 
-create index if not exists idx_notifications_user on public.notifications(user_id, is_read);
+CREATE OR REPLACE FUNCTION public.notify_customer_order_status()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  notification_body text;
+BEGIN
+  notification_body := CASE NEW.status
+    WHEN 'confirmed' THEN 'The restaurant accepted your order and will begin preparation soon.'
+    WHEN 'rejected' THEN 'The restaurant could not accept your order. Contact support about payment assistance; refunds are not automatic.'
+    WHEN 'preparing' THEN 'The restaurant has started preparing your order.'
+    WHEN 'ready_for_pickup' THEN 'Your order is ready for pickup.'
+    WHEN 'out_for_delivery' THEN
+      CASE WHEN NEW.fulfillment_method = 'restaurant_delivery'
+        THEN 'The restaurant has sent your order for delivery.'
+        ELSE 'Your rider has picked up your order.'
+      END
+    WHEN 'delivered' THEN
+      CASE WHEN NEW.fulfillment_method = 'pickup'
+        THEN 'Your order has been collected. Enjoy your meal!'
+        ELSE 'Your order has been delivered. Enjoy your meal!'
+      END
+    WHEN 'cancelled' THEN 'Your order has been cancelled.'
+    ELSE NULL
+  END;
 
--- ============================================================
--- ROW LEVEL SECURITY
--- Backend uses the SERVICE ROLE key for all writes/business logic
--- (which bypasses RLS entirely), so these policies protect data
--- ONLY if the frontend ever queries Supabase directly with a
--- user's own JWT (e.g. realtime subscriptions, profile reads).
--- ============================================================
-alter table public.profiles enable row level security;
-alter table public.restaurants enable row level security;
-alter table public.menu_items enable row level security;
-alter table public.carts enable row level security;
-alter table public.cart_items enable row level security;
-alter table public.orders enable row level security;
-alter table public.order_items enable row level security;
-alter table public.payments enable row level security;
-alter table public.delivery_tracking enable row level security;
-alter table public.reviews enable row level security;
-alter table public.notifications enable row level security;
+  IF notification_body IS NOT NULL THEN
+    INSERT INTO public.notifications (user_id, title, body, type)
+    VALUES (NEW.user_id, 'Order update', notification_body, 'order_update');
+  END IF;
+  RETURN NEW;
+END;
+$$;
 
--- Profiles: users can read/update only their own row
-drop policy if exists "profiles_select_own" on public.profiles;
-create policy "profiles_select_own" on public.profiles
-  for select using (auth.uid() = id);
+REVOKE ALL ON FUNCTION public.notify_customer_order_status() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.notify_customer_order_status() TO service_role;
 
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own" on public.profiles
-  for update using (auth.uid() = id);
+DROP TRIGGER IF EXISTS trg_notify_customer_order_status ON public.orders;
+CREATE TRIGGER trg_notify_customer_order_status
+  AFTER UPDATE OF status ON public.orders
+  FOR EACH ROW
+  WHEN (OLD.status IS DISTINCT FROM NEW.status)
+  EXECUTE FUNCTION public.notify_customer_order_status();
 
--- Restaurants & menu items: public read (anyone can browse)
-drop policy if exists "restaurants_public_read" on public.restaurants;
-create policy "restaurants_public_read" on public.restaurants
-  for select using (true);
+CREATE OR REPLACE FUNCTION public.notify_customer_rider_en_route()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO public.notifications (user_id, title, body, type)
+  SELECT order_row.user_id, 'Delivery update', 'Your rider is en route with your order.', 'order_update'
+  FROM public.orders AS order_row
+  WHERE order_row.id = NEW.order_id;
+  RETURN NEW;
+END;
+$$;
 
-drop policy if exists "menu_items_public_read" on public.menu_items;
-create policy "menu_items_public_read" on public.menu_items
-  for select using (true);
+REVOKE ALL ON FUNCTION public.notify_customer_rider_en_route() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.notify_customer_rider_en_route() TO service_role;
 
--- Carts / cart items: only the owning user
-drop policy if exists "carts_own" on public.carts;
-create policy "carts_own" on public.carts
-  for all using (auth.uid() = user_id);
+DROP TRIGGER IF EXISTS trg_notify_customer_rider_en_route ON public.delivery_tracking;
+CREATE TRIGGER trg_notify_customer_rider_en_route
+  AFTER UPDATE OF status ON public.delivery_tracking
+  FOR EACH ROW
+  WHEN (OLD.status IS DISTINCT FROM NEW.status AND NEW.status = 'en_route')
+  EXECUTE FUNCTION public.notify_customer_rider_en_route();
 
-drop policy if exists "cart_items_own" on public.cart_items;
-create policy "cart_items_own" on public.cart_items
-  for all using (
-    exists (select 1 from public.carts c where c.id = cart_id and c.user_id = auth.uid())
-  );
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON public.notifications(user_id, is_read);
 
--- Orders: only the owning user can read their own orders
-drop policy if exists "orders_select_own" on public.orders;
-create policy "orders_select_own" on public.orders
-  for select using (auth.uid() = user_id);
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.restaurants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.menu_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.carts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cart_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.delivery_tracking ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
-drop policy if exists "order_items_select_own" on public.order_items;
-create policy "order_items_select_own" on public.order_items
-  for select using (
-    exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid())
-  );
+DROP POLICY IF EXISTS profiles_select_own ON public.profiles;
+CREATE POLICY profiles_select_own ON public.profiles
+  FOR SELECT TO authenticated USING (auth.uid() = id);
 
--- Delivery tracking: visible to the order's owner
-drop policy if exists "delivery_tracking_select_own" on public.delivery_tracking;
-create policy "delivery_tracking_select_own" on public.delivery_tracking
-  for select using (
-    exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid())
-  );
+DROP POLICY IF EXISTS profiles_update_own ON public.profiles;
+CREATE POLICY profiles_update_own ON public.profiles
+  FOR UPDATE TO authenticated USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
 
--- Reviews: public read, only owner can insert for their own order
-drop policy if exists "reviews_public_read" on public.reviews;
-create policy "reviews_public_read" on public.reviews
-  for select using (true);
+DROP POLICY IF EXISTS restaurants_public_read ON public.restaurants;
+CREATE POLICY restaurants_public_read ON public.restaurants
+  FOR SELECT TO anon, authenticated USING (true);
 
-drop policy if exists "reviews_insert_own" on public.reviews;
-create policy "reviews_insert_own" on public.reviews
-  for insert with check (auth.uid() = user_id);
+DROP POLICY IF EXISTS menu_items_public_read ON public.menu_items;
+CREATE POLICY menu_items_public_read ON public.menu_items
+  FOR SELECT TO anon, authenticated USING (true);
 
--- Notifications: only the owning user
-drop policy if exists "notifications_own" on public.notifications;
-create policy "notifications_own" on public.notifications
-  for all using (auth.uid() = user_id);
+DROP POLICY IF EXISTS carts_own ON public.carts;
+CREATE POLICY carts_own ON public.carts
+  FOR ALL TO authenticated USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
--- ============================================================
--- REALTIME
--- Lets the frontend subscribe directly to live location/status updates
--- on the order tracking page (see delixious-frontend). RLS above still
--- applies, so a customer only receives updates for their own orders.
--- ============================================================
-do $$
-begin
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'delivery_tracking'
-  ) then
-    alter publication supabase_realtime add table public.delivery_tracking;
-  end if;
-end $$;
+DROP POLICY IF EXISTS cart_items_own ON public.cart_items;
+CREATE POLICY cart_items_own ON public.cart_items
+  FOR ALL TO authenticated
+  USING (EXISTS (
+    SELECT 1 FROM public.carts AS cart
+    WHERE cart.id = cart_id AND cart.user_id = auth.uid()
+  ))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM public.carts AS cart
+    WHERE cart.id = cart_id AND cart.user_id = auth.uid()
+  ));
 
--- ============================================================
--- Done. Next: fill your .env with the project URL + keys, then
--- run the backend (`npm install && npm run dev`).
--- ============================================================
-),
-  is_open boolean not null default true,
-  rating_avg numeric(2,1) not null default 0,
-  rating_count integer not null default 0,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
+DROP POLICY IF EXISTS orders_select_own ON public.orders;
+CREATE POLICY orders_select_own ON public.orders
+  FOR SELECT TO authenticated USING (auth.uid() = user_id);
 
-drop trigger if exists trg_restaurants_updated_at on public.restaurants;
-create trigger trg_restaurants_updated_at before update on public.restaurants
-  for each row execute function public.set_updated_at();
+DROP POLICY IF EXISTS order_items_select_own ON public.order_items;
+CREATE POLICY order_items_select_own ON public.order_items
+  FOR SELECT TO authenticated USING (EXISTS (
+    SELECT 1 FROM public.orders AS order_row
+    WHERE order_row.id = order_id AND order_row.user_id = auth.uid()
+  ));
 
-create index if not exists idx_restaurants_owner on public.restaurants(owner_id);
+DROP POLICY IF EXISTS delivery_tracking_select_own ON public.delivery_tracking;
+CREATE POLICY delivery_tracking_select_own ON public.delivery_tracking
+  FOR SELECT TO authenticated USING (EXISTS (
+    SELECT 1 FROM public.orders AS order_row
+    WHERE order_row.id = order_id AND order_row.user_id = auth.uid()
+  ));
 
--- ============================================================
--- MENU ITEMS
--- ============================================================
-create table if not exists public.menu_items (
-  id uuid primary key default uuid_generate_v4(),
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  name text not null,
-  description text,
-  price numeric(10,2) not null check (price >= 0),
-  image_url text,
-  category text,
-  is_available boolean not null default true,
-  search_vector tsvector generated always as (
-    setweight(to_tsvector('simple', coalesce(name, '')), 'A')
-    || setweight(to_tsvector('simple', coalesce(description, '')), 'B')
-    || setweight(to_tsvector('simple', coalesce(category, '')), 'C')
-  ) stored,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
+DROP POLICY IF EXISTS reviews_public_read ON public.reviews;
+CREATE POLICY reviews_public_read ON public.reviews
+  FOR SELECT TO anon, authenticated USING (true);
 
-drop trigger if exists trg_menu_items_updated_at on public.menu_items;
-create trigger trg_menu_items_updated_at before update on public.menu_items
-  for each row execute function public.set_updated_at();
+DROP POLICY IF EXISTS reviews_insert_own ON public.reviews;
+CREATE POLICY reviews_insert_own ON public.reviews
+  FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
 
-create index if not exists idx_menu_items_restaurant on public.menu_items(restaurant_id);
+DROP POLICY IF EXISTS notifications_own ON public.notifications;
+CREATE POLICY notifications_own ON public.notifications
+  FOR ALL TO authenticated USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
--- ============================================================
--- CARTS + CART ITEMS  (one active cart per user per restaurant)
--- ============================================================
-create table if not exists public.carts (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (user_id, restaurant_id)
-);
-
-drop trigger if exists trg_carts_updated_at on public.carts;
-create trigger trg_carts_updated_at before update on public.carts
-  for each row execute function public.set_updated_at();
-
-create table if not exists public.cart_items (
-  id uuid primary key default uuid_generate_v4(),
-  cart_id uuid not null references public.carts(id) on delete cascade,
-  menu_item_id uuid not null references public.menu_items(id) on delete cascade,
-  quantity integer not null default 1 check (quantity > 0),
-  special_instructions text,
-  created_at timestamptz not null default now(),
-  unique (cart_id, menu_item_id)
-);
-
--- ============================================================
--- ORDERS + ORDER ITEMS
--- ============================================================
-create table if not exists public.orders (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete restrict,
-  restaurant_id uuid not null references public.restaurants(id) on delete restrict,
-  status text not null default 'pending' check (status in
-    ('pending','confirmed','preparing','out_for_delivery','delivered','cancelled')),
-  subtotal numeric(10,2) not null default 0,
-  delivery_fee numeric(10,2) not null default 0,
-  total_amount numeric(10,2) not null default 0,
-  delivery_address text not null,
-  delivery_lat double precision,
-  delivery_lng double precision,
-  payment_status text not null default 'pending' check (payment_status in
-    ('pending','paid','failed','refunded')),
-  payment_reference text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-drop trigger if exists trg_orders_updated_at on public.orders;
-create trigger trg_orders_updated_at before update on public.orders
-  for each row execute function public.set_updated_at();
-
-create index if not exists idx_orders_user on public.orders(user_id);
-create index if not exists idx_orders_restaurant on public.orders(restaurant_id);
-create index if not exists idx_orders_status on public.orders(status);
-
-create table if not exists public.order_items (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade,
-  menu_item_id uuid references public.menu_items(id) on delete set null,
-  name_snapshot text not null,
-  price_snapshot numeric(10,2) not null,
-  quantity integer not null check (quantity > 0),
-  subtotal numeric(10,2) not null
-);
-
--- ============================================================
--- PAYMENTS
--- ============================================================
-create table if not exists public.payments (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade,
-  provider text not null default 'paystack',
-  reference text not null unique,
-  amount numeric(10,2) not null,
-  status text not null default 'pending' check (status in ('pending','success','failed')),
-  raw_response jsonb,
-  created_at timestamptz not null default now()
-);
-
-create index if not exists idx_payments_order on public.payments(order_id);
-
--- ============================================================
--- DELIVERY TRACKING
--- ============================================================
-create table if not exists public.delivery_tracking (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade unique,
-  delivery_agent_id uuid references public.profiles(id) on delete set null,
-  current_lat double precision,
-  current_lng double precision,
-  status text not null default 'assigned' check (status in
-    ('assigned','picked_up','en_route','delivered')),
-  updated_at timestamptz not null default now()
-);
-
-drop trigger if exists trg_delivery_tracking_updated_at on public.delivery_tracking;
-create trigger trg_delivery_tracking_updated_at before update on public.delivery_tracking
-  for each row execute function public.set_updated_at();
-
--- ============================================================
--- REVIEWS
--- ============================================================
-create table if not exists public.reviews (
-  id uuid primary key default uuid_generate_v4(),
-  order_id uuid not null references public.orders(id) on delete cascade unique,
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  restaurant_id uuid not null references public.restaurants(id) on delete cascade,
-  rating integer not null check (rating between 1 and 5),
-  comment text,
-  created_at timestamptz not null default now()
-);
-
-create index if not exists idx_reviews_restaurant on public.reviews(restaurant_id);
-
--- Keep restaurant rating_avg/rating_count in sync automatically
-create or replace function public.refresh_restaurant_rating()
-returns trigger as $$
-begin
-  update public.restaurants r
-  set rating_count = sub.cnt,
-      rating_avg = sub.avg_rating
-  from (
-    select restaurant_id, count(*) as cnt, round(avg(rating)::numeric, 1) as avg_rating
-    from public.reviews
-    where restaurant_id = coalesce(new.restaurant_id, old.restaurant_id)
-    group by restaurant_id
-  ) sub
-  where r.id = sub.restaurant_id;
-  return null;
-end;
-$$ language plpgsql security definer;
-
-drop trigger if exists trg_reviews_refresh_rating on public.reviews;
-create trigger trg_reviews_refresh_rating
-  after insert or update or delete on public.reviews
-  for each row execute function public.refresh_restaurant_rating();
-
--- ============================================================
--- NOTIFICATIONS
--- ============================================================
-create table if not exists public.notifications (
-  id uuid primary key default uuid_generate_v4(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  title text not null,
-  body text,
-  type text not null default 'general' check (type in
-    ('general','order_update','payment','promo')),
-  is_read boolean not null default false,
-  created_at timestamptz not null default now()
-);
-
-create index if not exists idx_notifications_user on public.notifications(user_id, is_read);
-
--- ============================================================
--- ROW LEVEL SECURITY
--- Backend uses the SERVICE ROLE key for all writes/business logic
--- (which bypasses RLS entirely), so these policies protect data
--- ONLY if the frontend ever queries Supabase directly with a
--- user's own JWT (e.g. realtime subscriptions, profile reads).
--- ============================================================
-alter table public.profiles enable row level security;
-alter table public.restaurants enable row level security;
-alter table public.menu_items enable row level security;
-alter table public.carts enable row level security;
-alter table public.cart_items enable row level security;
-alter table public.orders enable row level security;
-alter table public.order_items enable row level security;
-alter table public.payments enable row level security;
-alter table public.delivery_tracking enable row level security;
-alter table public.reviews enable row level security;
-alter table public.notifications enable row level security;
-
--- Profiles: users can read/update only their own row
-drop policy if exists "profiles_select_own" on public.profiles;
-create policy "profiles_select_own" on public.profiles
-  for select using (auth.uid() = id);
-
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own" on public.profiles
-  for update using (auth.uid() = id);
-
--- Restaurants & menu items: public read (anyone can browse)
-drop policy if exists "restaurants_public_read" on public.restaurants;
-create policy "restaurants_public_read" on public.restaurants
-  for select using (true);
-
-drop policy if exists "menu_items_public_read" on public.menu_items;
-create policy "menu_items_public_read" on public.menu_items
-  for select using (true);
-
--- Carts / cart items: only the owning user
-drop policy if exists "carts_own" on public.carts;
-create policy "carts_own" on public.carts
-  for all using (auth.uid() = user_id);
-
-drop policy if exists "cart_items_own" on public.cart_items;
-create policy "cart_items_own" on public.cart_items
-  for all using (
-    exists (select 1 from public.carts c where c.id = cart_id and c.user_id = auth.uid())
-  );
-
--- Orders: only the owning user can read their own orders
-drop policy if exists "orders_select_own" on public.orders;
-create policy "orders_select_own" on public.orders
-  for select using (auth.uid() = user_id);
-
-drop policy if exists "order_items_select_own" on public.order_items;
-create policy "order_items_select_own" on public.order_items
-  for select using (
-    exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid())
-  );
-
--- Delivery tracking: visible to the order's owner
-drop policy if exists "delivery_tracking_select_own" on public.delivery_tracking;
-create policy "delivery_tracking_select_own" on public.delivery_tracking
-  for select using (
-    exists (select 1 from public.orders o where o.id = order_id and o.user_id = auth.uid())
-  );
-
--- Reviews: public read, only owner can insert for their own order
-drop policy if exists "reviews_public_read" on public.reviews;
-create policy "reviews_public_read" on public.reviews
-  for select using (true);
-
-drop policy if exists "reviews_insert_own" on public.reviews;
-create policy "reviews_insert_own" on public.reviews
-  for insert with check (auth.uid() = user_id);
-
--- Notifications: only the owning user
-drop policy if exists "notifications_own" on public.notifications;
-create policy "notifications_own" on public.notifications
-  for all using (auth.uid() = user_id);
-
--- ============================================================
--- REALTIME
--- Lets the frontend subscribe directly to live location/status updates
--- on the order tracking page (see delixious-frontend). RLS above still
--- applies, so a customer only receives updates for their own orders.
--- ============================================================
-do $$
-begin
-  if not exists (
-    select 1 from pg_publication_tables
-    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'delivery_tracking'
-  ) then
-    alter publication supabase_realtime add table public.delivery_tracking;
-  end if;
-end $$;
-
--- ============================================================
--- Done. Next: fill your .env with the project URL + keys, then
--- run the backend (`npm install && npm run dev`).
--- ============================================================
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'delivery_tracking'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.delivery_tracking;
+  END IF;
+END;
+$$;

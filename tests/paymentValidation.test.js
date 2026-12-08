@@ -24,6 +24,7 @@ describe('Paystack payment reconciliation guard', () => {
   it('rejects unusable stored totals', () => {
     expect(() => assertVerifiedPaystackPayment(valid, { ...stored, amount: 0 })).toThrow();
     expect(() => assertVerifiedPaystackPayment(valid, { ...stored, amount: 'bad' })).toThrow();
+    expect(() => assertVerifiedPaystackPayment(valid, { ...stored, amount: '2500.501' })).toThrow();
   });
 });
 
@@ -73,6 +74,13 @@ describe('Paystack dynamic multi-split verification', () => {
     const changed = structuredClone(transaction);
     changed.split.shares.paystack = 999;
     expect(() => assertPaystackSplitMatchesOrders(changed, orders)).toThrow(/do not reconcile/i);
+  });
+
+  it('rejects order allocations that contain fractional kobo', () => {
+    expect(() => assertPaystackSplitMatchesOrders(transaction, [
+      { restaurant_paystack_subaccount_code: 'ACCT_A', restaurant_net_amount: 90.001 },
+      orders[1],
+    ])).toThrow(/valid split amount/i);
   });
 });
 

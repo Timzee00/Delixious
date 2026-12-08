@@ -1,7 +1,9 @@
 function toKobo(value, label) {
   const naira = Number(value);
-  const kobo = Math.round(naira * 100);
-  if (!Number.isFinite(naira) || !Number.isSafeInteger(kobo) || kobo < 0) {
+  const exactKobo = naira * 100;
+  const kobo = Math.round(exactKobo);
+  if (!Number.isFinite(naira) || !Number.isSafeInteger(kobo) ||
+      Math.abs(exactKobo - kobo) >= 1e-7 || kobo < 0) {
     throw new Error(`Invalid ${label} in financial order allocation.`);
   }
   return kobo;

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { setAuthCookies, clearAuthCookies, ensureCsrfCookie } from '../src/utils/authCookies.js';
 
 function fakeResponse() {
@@ -16,6 +16,8 @@ const sampleSession = {
   refresh_token: 'test-refresh',
   expires_in: 3600,
 };
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('authentication cookies', () => {
   it('uses Lax for all cookies in local HTTP so browsers accept them', () => {
@@ -69,5 +71,21 @@ describe('authentication cookies', () => {
     const token = 'b'.repeat(64);
     expect(ensureCsrfCookie({ cookies: { csrf_token: token } }, res)).toBe(token);
     expect(res.cookie).not.toHaveBeenCalled();
+  });
+
+  it('uses secure first-party cookies for an HTTPS staging origin', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('FRONTEND_URL', 'https://delixious-staging.netlify.app');
+    const { res, cookies } = fakeResponse();
+
+    setAuthCookies(res, sampleSession);
+
+    for (const cookie of cookies.values()) {
+      expect(cookie.options.secure).toBe(true);
+      expect(cookie.options.sameSite).toBe('lax');
+      expect(cookie.options.domain).toBeUndefined();
+    }
+    expect(cookies.get('access_token').options.httpOnly).toBe(true);
+    expect(cookies.get('csrf_token').options.httpOnly).toBe(false);
   });
 });

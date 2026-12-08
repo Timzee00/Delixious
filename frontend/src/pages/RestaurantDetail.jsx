@@ -11,6 +11,7 @@ import SceneIllustration from '../components/ui/SceneIllustration.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { SearchField, Button } from '../components/ui/Primitives.jsx';
 import { businessTypeLabel } from '../data/businessTypes.js';
+import { getOpeningHoursEntries, hasOpeningHours } from '../lib/restaurantHours.js';
 
 const PAGE_SIZE = 30;
 
@@ -201,6 +202,19 @@ export default function RestaurantDetail() {
           <FavoriteButton active={isFavorite} onClick={toggleFavorite} disabled={!isAuthenticated || favoriteBusy}/>
         </div>
         {(restaurant.business_types || []).length > 0 && <div className="flex flex-wrap gap-2 border-t border-hairline px-4 py-3 sm:px-7">{restaurant.business_types.map(type => <span key={type} className="rounded-full bg-[#FFF1E7] px-3 py-1.5 text-xs font-semibold text-pepper">{businessTypeLabel(type)}</span>)}</div>}
+        {hasOpeningHours(restaurant.opening_hours) && (
+          <div className="border-t border-hairline px-4 py-4 sm:px-7">
+            <h2 className="font-display text-sm font-bold text-ink">Weekly opening hours <span className="font-normal text-ink-soft">(Lagos time)</span></h2>
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+              {getOpeningHoursEntries(restaurant.opening_hours).map(day => (
+                <div key={day.key} className="flex justify-between gap-3">
+                  <dt className="text-ink-soft">{day.label}</dt>
+                  <dd className="font-medium text-ink">{day.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
         {restaurant.description && <p className="border-t border-hairline px-4 py-4 text-sm leading-6 text-ink-soft sm:px-7">{restaurant.description}</p>}
       </section>
 

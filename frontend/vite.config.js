@@ -1,31 +1,36 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    // In development, proxy /api to Express (port 5000) for same-origin cookies.
-    proxy: { '/api': { target: 'http://localhost:5000', changeOrigin: true } },
-  },
-  test: {
-    environment: 'jsdom',
-    setupFiles: ['./tests/setup.js'],
-    clearMocks: true,
-    restoreMocks: true,
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          // Split out heavy, rarely-changing vendor code into its own
-          // chunk so it's cached independently of app code, and so a
-          // single page importing it (e.g. OrderTrackingPage importing
-          // supabase-js for Realtime) doesn't balloon that one chunk.
-          vendor: ['react', 'react-dom', 'react-router-dom'],
-          supabase: ['@supabase/supabase-js'],
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'API_');
+  const apiProxyTarget = process.env.API_PROXY_TARGET || env.API_PROXY_TARGET || 'http://localhost:5000';
+
+  return {
+    plugins: [react()],
+    server: {
+      port: 5173,
+      // In development, proxy /api to Express (port 5000) for same-origin cookies.
+      proxy: { '/api': { target: apiProxyTarget, changeOrigin: true } },
+    },
+    test: {
+      environment: 'jsdom',
+      setupFiles: ['./tests/setup.js'],
+      clearMocks: true,
+      restoreMocks: true,
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            // Split out heavy, rarely-changing vendor code into its own
+            // chunk so it's cached independently of app code, and so a
+            // single page importing it (e.g. OrderTrackingPage importing
+            // supabase-js for Realtime) doesn't balloon that one chunk.
+            vendor: ['react', 'react-dom', 'react-router-dom'],
+            supabase: ['@supabase/supabase-js'],
+          },
         },
       },
     },
-  },
+  };
 });

@@ -20,7 +20,7 @@ export async function listRestaurantsAdmin(req, res, next) {
 
     let query = supabaseAdmin
       .from('restaurants')
-      .select('id,name,cuisine_type,address,state,lat,lng,service_radius_km,service_area_verified,approval_status,owner_id,created_at', { count: 'exact' })
+      .select('id,name,cuisine_type,address,state,lat,lng,service_radius_km,service_area_verified,opening_hours,approval_status,owner_id,created_at', { count: 'exact' })
       .order('created_at', { ascending: false })
       .order('id', { ascending: true })
       .range(from, to);

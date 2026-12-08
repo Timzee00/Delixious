@@ -11,8 +11,8 @@
 
 ## Release gates (must pass before a real-money launch)
 
-1. **Reproducible builds:** Node.js 20; `npm ci`, `npm test`, `npm ci --prefix frontend`, `npm run test:frontend`, and `npm run build` on a working runner. No deployment if any gate fails. Verify lockfiles.
-2. **Safe staging:** Use separate Supabase staging credentials and Paystack **test** keys. Configure `FRONTEND_URL`, `VITE_API_URL=/api`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` at build time as appropriate. Never use `VITE_` for secret/service-role keys. Confirm Render serves both `/api/health` / `/health` and the frontend on the intended origin.
+1. **Reproducible builds:** Node.js 20.19.0; install both lockfiles and run `npm run test:local` on a working local machine or runner. No deployment if any gate fails. Verify lockfiles.
+2. **Safe staging:** Use separate Supabase staging credentials and Paystack **test** keys. Configure `FRONTEND_URL`, per-site `DELIXIOUS_API_ORIGIN`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` as appropriate. Never use `VITE_` for secret/service-role keys. Confirm Render `/health/ready`, the frontend `/api/health/ready` proxy, and the frontend origin. See `STAGING_RUNBOOK.md`.
 3. **Authentication:** Test signup, verification email, login, refresh, logout, password reset, suspension, and permissions on Chrome, Firefox, and mobile browsers. Ensure `Secure`, `HttpOnly`, and `SameSite=Lax` cookie settings are correct on HTTPS and via the local `/api` proxy.
 4. **Real money and orders:** Verify Paystack webhook signatures **and payment amount/currency/reference** against stored records before fulfillment; test duplicate webhooks, failed payments, timeouts, refunds, cancelled orders, concurrent checkouts, partial writes, and idempotency. Ensure no cart loss on failed checkout.
 5. **Database and roles:** Audit Supabase RLS and admin/service-role queries for customer, restaurant owner, rider, and admin separation. Apply migrations in staging, back up database, and test rollback.

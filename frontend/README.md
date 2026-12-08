@@ -10,13 +10,15 @@ pagination/virtualization, error boundaries, and automated tests.
 
 ```bash
 cp .env.example .env
-# point VITE_API_URL at your running backend
-npm install
+# optionally set API_PROXY_TARGET in .env to your running backend
+npm ci
 npm run dev
 ```
 
 Runs at http://localhost:5173. The backend's FRONTEND_URL env var must match
-this origin exactly (cookies + CORS depend on it).
+this origin exactly (cookies + CORS depend on it). The Vite proxy defaults to
+http://localhost:5000 and can be changed with `API_PROXY_TARGET`; browser code
+continues to call same-origin `/api`.
 
 ```bash
 npm test    # vitest + testing-library (22 tests)
