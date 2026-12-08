@@ -6,8 +6,10 @@ import { supabaseAdmin } from '../src/config/supabase.js';
 import {
   claimCheckoutIdempotency,
   completeCheckoutIdempotency,
+  createCheckoutContextHash,
   createCheckoutRequestHash,
   failCheckoutIdempotency,
+  findCheckoutIdempotency,
   linkCheckoutIdempotency,
   validateCheckoutIdempotencyKey,
 } from '../src/utils/checkoutIdempotency.js';
@@ -67,6 +69,53 @@ describe('checkout idempotency', () => {
     expect(validateCheckoutIdempotencyKey('checkout-attempt-001')).toBe('checkout-attempt-001');
     expect(() => validateCheckoutIdempotencyKey('short')).toThrow(/Idempotency-Key/);
     expect(() => validateCheckoutIdempotencyKey('invalid key with spaces')).toThrow(/Idempotency-Key/);
+  });
+
+  it('hashes normalized fulfilment context independently from server-calculated prices', () => {
+    const request = {
+      fulfillment_method: 'restaurant_delivery',
+      delivery_address: '  12 Allen Avenue, Ikeja  ',
+      delivery_state: '  Lagos  ',
+      delivery_lat: '6.6018',
+      delivery_lng: '3.3515',
+    };
+    const hash = createCheckoutContextHash(request);
+
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(createCheckoutContextHash({
+      ...request,
+      delivery_address: '12 Allen Avenue, Ikeja',
+      delivery_state: 'lagos',
+      delivery_lat: 6.6018,
+      delivery_lng: 3.3515,
+    })).toBe(hash);
+    expect(createCheckoutContextHash({ ...request, delivery_address: 'Different address' })).not.toBe(hash);
+    expect(createCheckoutContextHash({ ...request, fulfillment_method: 'pickup' })).not.toBe(hash);
+  });
+
+  it('only replays an initialized checkout when the fulfilment context matches', async () => {
+    const response = { checkout_group_id: 'group-1', payment: { reference: 'delixious_reference' } };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({
+          data: { id: 'attempt-1', state: 'initialized', request_context_hash: 'context-hash', response_payload: response, checkout_group_id: 'group-1' },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: { id: 'attempt-1', state: 'initialized', request_context_hash: 'different-context', response_payload: response, checkout_group_id: 'group-1' },
+          error: null,
+        }),
+    };
+    supabaseAdmin.from.mockReturnValue(query);
+
+    const replay = await findCheckoutIdempotency({ userId: 'customer-1', key: 'checkout-attempt-001', requestContextHash: 'context-hash' });
+    const conflict = await findCheckoutIdempotency({ userId: 'customer-1', key: 'checkout-attempt-001', requestContextHash: 'context-hash' });
+
+    expect(replay).toMatchObject({ status: 'initialized', response, checkoutGroupId: 'group-1' });
+    expect(conflict).toEqual({ status: 'conflict' });
+    expect(supabaseAdmin.from).toHaveBeenCalledTimes(2);
   });
 
   it('hashes server cart contents and calculated totals without trusting client price fields', () => {
