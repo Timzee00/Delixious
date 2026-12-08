@@ -16,7 +16,7 @@ export function createCheckoutContextHash(input = {}) {
   const context = {
     fulfillment_method: input.fulfillment_method ?? null,
     delivery_address: typeof input.delivery_address === 'string' ? input.delivery_address.trim() : null,
-    delivery_state: typeof input.delivery_state === 'string' ? input.delivery_state.trim().toLowerCase().replace(/\\s+/g, ' ') : null,
+    delivery_state: typeof input.delivery_state === 'string' ? input.delivery_state.trim().toLowerCase().replace(/\s+/g, ' ') : null,
     delivery_lat: input.delivery_lat == null || input.delivery_lat === '' ? null : Number(input.delivery_lat),
     delivery_lng: input.delivery_lng == null || input.delivery_lng === '' ? null : Number(input.delivery_lng),
   };
