@@ -195,7 +195,9 @@ describe('checkout fulfilment options', () => {
     completeCheckoutIdempotency.mockResolvedValue(undefined);
     failCheckoutIdempotency.mockResolvedValue(undefined);
     linkCheckoutIdempotency.mockResolvedValue(undefined);
-    createCheckoutRequestHash.mockImplementation(() => 'a'.repeat(64));
+    createCheckoutContextHash.mockReturnValue('b'.repeat(64));
+    createCheckoutRequestHash.mockReturnValue('a'.repeat(64));
+    findCheckoutIdempotency.mockResolvedValue(null);
   });
 
   it('creates pickup orders without delivery location, zone checks, or rider tracking', async () => {
