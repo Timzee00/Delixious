@@ -28,9 +28,9 @@ describe('RestaurantCard', () => {
     expect(screen.getByText('Nigerian')).toBeInTheDocument();
   });
 
-  it('shows an "Open" badge when is_open is true', () => {
+  it('shows an "Accepting orders" badge when is_open is true', () => {
     renderCard({ is_open: true });
-    expect(screen.getByText('Open')).toBeInTheDocument();
+    expect(screen.getByText('Accepting orders')).toBeInTheDocument();
   });
 
   it('shows a "Closed" badge when is_open is false', () => {
