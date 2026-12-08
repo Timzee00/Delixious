@@ -12,6 +12,17 @@ export function validateCheckoutIdempotencyKey(value) {
   return value;
 }
 
+export function createCheckoutContextHash(input = {}) {
+  const context = {
+    fulfillment_method: input.fulfillment_method ?? null,
+    delivery_address: typeof input.delivery_address === 'string' ? input.delivery_address.trim() : null,
+    delivery_state: typeof input.delivery_state === 'string' ? input.delivery_state.trim().toLowerCase().replace(/\\s+/g, ' ') : null,
+    delivery_lat: input.delivery_lat == null || input.delivery_lat === '' ? null : Number(input.delivery_lat),
+    delivery_lng: input.delivery_lng == null || input.delivery_lng === '' ? null : Number(input.delivery_lng),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
+}
+
 function compareValues(left, right) {
   const leftValue = String(left);
   const rightValue = String(right);
@@ -78,16 +89,38 @@ export function createCheckoutRequestHash(input, checkout) {
   return crypto.createHash('sha256').update(JSON.stringify(request)).digest('hex');
 }
 
-export async function claimCheckoutIdempotency({ userId, key, requestHash }) {
+export async function findCheckoutIdempotency({ userId, key, requestContextHash }) {
+  const { data: existing, error } = await supabaseAdmin
+    .from('checkout_idempotency')
+    .select('id,state,request_hash,request_context_hash,response_payload,checkout_group_id')
+    .eq('user_id', userId)
+    .eq('idempotency_key', key)
+    .maybeSingle();
+  if (error) throw error;
+  if (!existing) return null;
+
+  if (existing.state === 'initialized' && existing.response_payload) {
+    if (existing.request_context_hash !== requestContextHash) return { status: 'conflict' };
+    return {
+      status: 'initialized',
+      response: existing.response_payload,
+      checkoutGroupId: existing.checkout_group_id,
+    };
+  }
+  return { status: existing.state };
+}
+
+export async function claimCheckoutIdempotency({ userId, key, requestHash, requestContextHash = null }) {
   const { data: inserted, error: insertError } = await supabaseAdmin
     .from('checkout_idempotency')
     .insert({
       user_id: userId,
       idempotency_key: key,
       request_hash: requestHash,
+      request_context_hash: requestContextHash,
       state: 'processing',
     })
-    .select('id,state,request_hash,response_payload,checkout_group_id')
+    .select('id,state,request_hash,request_context_hash,response_payload,checkout_group_id')
     .maybeSingle();
 
   if (!insertError) {
@@ -98,7 +131,7 @@ export async function claimCheckoutIdempotency({ userId, key, requestHash }) {
 
   const { data: existing, error: lookupError } = await supabaseAdmin
     .from('checkout_idempotency')
-    .select('id,state,request_hash,response_payload,checkout_group_id')
+    .select('id,state,request_hash,request_context_hash,response_payload,checkout_group_id')
     .eq('user_id', userId)
     .eq('idempotency_key', key)
     .maybeSingle();
