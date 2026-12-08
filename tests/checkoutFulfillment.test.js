@@ -26,6 +26,7 @@ import { getPaystackEnvironment, initializeTransaction } from '../src/utils/pays
 import {
   claimCheckoutIdempotency,
   completeCheckoutIdempotency,
+  createCheckoutRequestHash,
   failCheckoutIdempotency,
   linkCheckoutIdempotency,
 } from '../src/utils/checkoutIdempotency.js';
@@ -57,7 +58,7 @@ function makeQuery(result, onInsert) {
   return query;
 }
 
-function configureCheckout(method, replayOrders = null) {
+function configureCheckout(method, replayOrders = null, cartItemOverrides = {}) {
   const inserted = { orders: [], orderItems: [], tracking: [], payments: [] };
   let orderQueryCount = 0;
   const restaurant = {
@@ -89,9 +90,9 @@ function configureCheckout(method, replayOrders = null) {
     if (table === 'cart_items') {
       return makeQuery({
         data: [{
-          quantity: 2,
-          special_instructions: null,
-          selected_extras: [],
+          quantity: cartItemOverrides.quantity ?? 2,
+          special_instructions: cartItemOverrides.special_instructions ?? null,
+          selected_extras: cartItemOverrides.selected_extras ?? [],
           menu_items: { id: 'item-1', name: 'Jollof rice', price: '1000.00', is_available: true, restaurant_id: 'restaurant-1', extras: [] },
         }],
         error: null,
@@ -150,6 +151,18 @@ async function submitCheckout(fulfillment_method) {
     key: 'checkout-attempt-0001',
     requestHash: 'a'.repeat(64),
   }));
+  expect(createCheckoutRequestHash).toHaveBeenCalledWith(req.body, expect.objectContaining({
+    prepared: expect.arrayContaining([expect.objectContaining({
+      idempotencyItems: expect.arrayContaining([expect.objectContaining({
+        menu_item_id: 'item-1',
+        quantity: 2,
+        unit_price_kobo: 100000,
+        line_total_kobo: 200000,
+      })]),
+    })]),
+  }));
+  expect(createCheckoutRequestHash.mock.invocationCallOrder[0])
+    .toBeLessThan(claimCheckoutIdempotency.mock.invocationCallOrder[0]);
   expect(completeCheckoutIdempotency).toHaveBeenCalledOnce();
   expect(failCheckoutIdempotency).not.toHaveBeenCalled();
   expect(linkCheckoutIdempotency).toHaveBeenCalledTimes(2);
@@ -178,6 +191,7 @@ describe('checkout fulfilment options', () => {
     completeCheckoutIdempotency.mockResolvedValue(undefined);
     failCheckoutIdempotency.mockResolvedValue(undefined);
     linkCheckoutIdempotency.mockResolvedValue(undefined);
+    createCheckoutRequestHash.mockImplementation(() => 'a'.repeat(64));
   });
 
   it('creates pickup orders without delivery location, zone checks, or rider tracking', async () => {
@@ -287,6 +301,51 @@ describe('checkout fulfilment options', () => {
     });
     expect(initializeTransaction).not.toHaveBeenCalled();
     expect(completeCheckoutIdempotency).not.toHaveBeenCalled();
+  });
+
+  it('rejects reuse of a key when the server cart contents have changed', async () => {
+    let firstRequestHash;
+    createCheckoutRequestHash.mockImplementation((input, result) => JSON.stringify(
+      result.prepared.flatMap(row => row.idempotencyItems)
+    ));
+    claimCheckoutIdempotency.mockImplementation(async ({ requestHash }) => {
+      if (firstRequestHash === undefined) {
+        firstRequestHash = requestHash;
+        return { status: 'claimed', attempt: { id: 'attempt-1' } };
+      }
+      return requestHash === firstRequestHash ? { status: 'claimed', attempt: { id: 'attempt-2' } } : { status: 'conflict' };
+    });
+
+    configureCheckout('pickup', null, { quantity: 2 });
+    const firstResponse = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+    };
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, firstResponse, vi.fn());
+    expect(firstResponse.status).toHaveBeenCalledWith(201);
+
+    configureCheckout('pickup', null, { quantity: 3 });
+    supabaseAdmin.from.mockClear();
+    const secondResponse = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+    };
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, secondResponse, vi.fn());
+
+    expect(secondResponse.status).toHaveBeenCalledWith(409);
+    expect(createCheckoutRequestHash.mock.calls[0][1].prepared[0].idempotencyItems[0].quantity).toBe(2);
+    expect(createCheckoutRequestHash.mock.calls[1][1].prepared[0].idempotencyItems[0].quantity).toBe(3);
+    expect(supabaseAdmin.from).not.toHaveBeenCalledWith('orders');
+    expect(supabaseAdmin.from).not.toHaveBeenCalledWith('payments');
+    expect(initializeTransaction).toHaveBeenCalledOnce();
   });
 
   it('rejects a checkout without an idempotency key before creating orders or payments', async () => {

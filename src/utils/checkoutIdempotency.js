@@ -12,14 +12,68 @@ export function validateCheckoutIdempotencyKey(value) {
   return value;
 }
 
-export function createCheckoutRequestHash(input) {
-  const isPickup = input.fulfillment_method === 'pickup';
+function compareValues(left, right) {
+  const leftValue = String(left);
+  const rightValue = String(right);
+  return leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+}
+
+export function createCheckoutRequestHash(input, checkout) {
+  const isPickup = checkout.fulfillmentMethod === 'pickup';
+  const carts = checkout.prepared
+    .map(({ cart, restaurant, idempotencyItems, foodKobo, deliveryKobo, distanceKm, allocation }) => ({
+      cart_id: cart.id,
+      restaurant_id: restaurant.id,
+      restaurant_name: restaurant.name,
+      restaurant_paystack_subaccount_code: restaurant.paystack_subaccount_code,
+      items: idempotencyItems
+        .map(item => ({
+          menu_item_id: item.menu_item_id,
+          name: item.name,
+          unit_price_kobo: item.unit_price_kobo,
+          quantity: item.quantity,
+          special_instructions: item.special_instructions,
+          line_total_kobo: item.line_total_kobo,
+          extras: item.extras
+            .map(extra => ({
+              extra_id: extra.extra_id,
+              name: extra.name,
+              unit_price_kobo: extra.unit_price_kobo,
+              quantity: extra.quantity,
+              line_total_kobo: extra.line_total_kobo,
+            }))
+            .sort((left, right) => compareValues(left.extra_id, right.extra_id)),
+        }))
+        .sort((left, right) => compareValues(left.menu_item_id, right.menu_item_id)),
+      food_total_kobo: foodKobo,
+      delivery_fee_kobo: deliveryKobo,
+      distance_km: distanceKm == null ? null : Number(distanceKm.toFixed(3)),
+      allocation: {
+        customer_total_kobo: allocation.customerTotalKobo,
+        customer_delivery_fee_kobo: allocation.customerDeliveryFeeKobo,
+        restaurant_commission_kobo: allocation.restaurantCommissionKobo,
+        restaurant_delivery_cost_kobo: allocation.restaurantDeliveryCostKobo,
+        rider_commission_bps: allocation.riderCommissionBps,
+        rider_commission_kobo: allocation.riderCommissionKobo,
+        rider_payout_kobo: allocation.riderPayoutKobo,
+        restaurant_share_kobo: allocation.restaurantShareKobo,
+        platform_gross_commission_kobo: allocation.platformGrossCommissionKobo,
+      },
+    }))
+    .sort((left, right) => (
+      compareValues(left.restaurant_id, right.restaurant_id) ||
+      compareValues(left.cart_id, right.cart_id)
+    ));
   const request = {
-    fulfillment_method: input.fulfillment_method,
+    fulfillment_method: checkout.fulfillmentMethod,
     delivery_address: isPickup ? null : input.delivery_address?.trim() ?? null,
-    delivery_state: isPickup ? null : input.delivery_state?.trim() ?? null,
+    delivery_state: isPickup ? null : checkout.state,
     delivery_lat: isPickup ? null : Number(input.delivery_lat),
     delivery_lng: isPickup ? null : Number(input.delivery_lng),
+    restaurant_commission_bps: checkout.settings.restaurant_commission_bps,
+    allow_interstate_delivery: checkout.settings.allow_interstate_delivery === true,
+    grand_total_kobo: checkout.grandTotalKobo,
+    carts,
   };
   return crypto.createHash('sha256').update(JSON.stringify(request)).digest('hex');
 }

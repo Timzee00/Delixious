@@ -105,6 +105,7 @@ async function buildCheckoutQuote(userId, input) {
       area=assertRestaurantDeliveryArea({restaurant,destinationState:state,deliveryLat:lat,deliveryLng:lng,zone,allowInterstate:settings.allow_interstate_delivery===true});
     }
     const itemRows=[];
+    const idempotencyItems=[];
     let restaurantFoodKobo=0;
     for(const ci of cartItems) {
       const quantity=Number(ci.quantity);
@@ -122,15 +123,23 @@ async function buildCheckoutQuote(userId, input) {
         throw new Error('The cart total is too large.');
       }
       restaurantFoodKobo+=lineKobo;
+      const extrasSnapshot=extras.map(extra=>({
+        extra_id:extra.extra_id,name:extra.name,unit_price_kobo:extra.unit_price_kobo,quantity:extra.quantity,line_total_kobo:extra.line_total_kobo*quantity,
+      }));
+      idempotencyItems.push({
+        menu_item_id:ci.menu_items.id,name:ci.menu_items.name,unit_price_kobo:unitKobo,quantity,
+        special_instructions:ci.special_instructions??null,line_total_kobo:lineKobo,
+        extras:extrasSnapshot,
+      });
       itemRows.push({
         menu_item_id:ci.menu_items.id,name_snapshot:ci.menu_items.name,price_snapshot:Number(ci.menu_items.price),
         quantity,subtotal:lineKobo/100,
-        extras_snapshot:extras.map(extra=>({extra_id:extra.extra_id,name:extra.name,unit_price_kobo:extra.unit_price_kobo,quantity:extra.quantity,line_total_kobo:extra.line_total_kobo*quantity})),
+        extras_snapshot:extrasSnapshot,
       });
     }
     if(!Number.isSafeInteger(restaurantFoodKobo)||restaurantFoodKobo<=0)throw new Error('Invalid cart total. Refresh your cart.');
     const allocation=calculateOrderAllocation(restaurantFoodKobo,area.deliveryFeeKobo,settings,fulfillmentMethod);
-    prepared.push({cart,restaurant,itemRows,foodKobo:restaurantFoodKobo,deliveryKobo:area.deliveryFeeKobo,distanceKm:area.distanceKm,allocation});
+    prepared.push({cart,restaurant,itemRows,idempotencyItems,foodKobo:restaurantFoodKobo,deliveryKobo:area.deliveryFeeKobo,distanceKm:area.distanceKm,allocation});
     foodTotalKobo+=restaurantFoodKobo;deliveryTotalKobo+=area.deliveryFeeKobo;grandTotalKobo+=allocation.customerTotalKobo;
     if(!Number.isSafeInteger(foodTotalKobo)||!Number.isSafeInteger(deliveryTotalKobo)||!Number.isSafeInteger(grandTotalKobo)) {
       throw new Error('The checkout total is too large.');
@@ -171,7 +180,8 @@ export async function checkout(req,res,next) {
       : req.headers?.['idempotency-key'];
     const idempotencyKey = validateCheckoutIdempotencyKey(keyHeader);
     const paymentEnvironment = getPaystackEnvironment();
-    const requestHash = createCheckoutRequestHash(req.body);
+    const result = await buildCheckoutQuote(req.user.id, req.body);
+    const requestHash = createCheckoutRequestHash(req.body, result);
     const claim = await claimCheckoutIdempotency({
       userId: req.user.id,
       key: idempotencyKey,
@@ -199,7 +209,6 @@ export async function checkout(req,res,next) {
       });
     }
     attempt = claim.attempt;
-    const result=await buildCheckoutQuote(req.user.id,req.body);
     checkoutGroupId=uuidv4();
     await linkCheckoutIdempotency(attempt.id, checkoutGroupId);
     const createdOrders=[],splitSubaccounts=[];

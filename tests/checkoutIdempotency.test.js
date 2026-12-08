@@ -12,6 +12,54 @@ import {
   validateCheckoutIdempotencyKey,
 } from '../src/utils/checkoutIdempotency.js';
 
+function makeCheckoutQuote({
+  cartId = 'cart-1',
+  restaurantId = 'restaurant-1',
+  menuItemId = 'item-1',
+  quantity = 2,
+  specialInstructions = null,
+} = {}) {
+  const foodKobo = 100000 * quantity;
+  const commissionKobo = Math.round(foodKobo / 10);
+  return {
+    fulfillmentMethod: 'pickup',
+    state: null,
+    settings: { restaurant_commission_bps: 1000, allow_interstate_delivery: false },
+    grandTotalKobo: foodKobo,
+    prepared: [{
+      cart: { id: cartId },
+      restaurant: {
+        id: restaurantId,
+        name: 'Lagos Kitchen',
+        paystack_subaccount_code: 'SUB_test',
+      },
+      idempotencyItems: [{
+        menu_item_id: menuItemId,
+        name: 'Jollof rice',
+        unit_price_kobo: 100000,
+        quantity,
+        special_instructions: specialInstructions,
+        line_total_kobo: foodKobo,
+        extras: [],
+      }],
+      foodKobo,
+      deliveryKobo: 0,
+      distanceKm: null,
+      allocation: {
+        customerTotalKobo: foodKobo,
+        customerDeliveryFeeKobo: 0,
+        restaurantCommissionKobo: commissionKobo,
+        restaurantDeliveryCostKobo: 0,
+        riderCommissionBps: 0,
+        riderCommissionKobo: 0,
+        riderPayoutKobo: 0,
+        restaurantShareKobo: foodKobo - commissionKobo,
+        platformGrossCommissionKobo: commissionKobo,
+      },
+    }],
+  };
+}
+
 describe('checkout idempotency', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -21,7 +69,39 @@ describe('checkout idempotency', () => {
     expect(() => validateCheckoutIdempotencyKey('invalid key with spaces')).toThrow(/Idempotency-Key/);
   });
 
-  it('hashes fulfilment details without trusting client price fields', () => {
+  it('hashes server cart contents and calculated totals without trusting client price fields', () => {
+    const request = {
+      fulfillment_method: 'pickup',
+      total_amount: 1,
+    };
+    const checkout = makeCheckoutQuote();
+    const hash = createCheckoutRequestHash(request, checkout);
+
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(createCheckoutRequestHash({ ...request, total_amount: 999999 }, checkout)).toBe(hash);
+    expect(createCheckoutRequestHash(request, makeCheckoutQuote({ quantity: 3 }))).not.toBe(hash);
+    expect(createCheckoutRequestHash(request, makeCheckoutQuote({ specialInstructions: 'No onions' }))).not.toBe(hash);
+    expect(createCheckoutRequestHash(request, {
+      ...checkout,
+      grandTotalKobo: checkout.grandTotalKobo + 100,
+    })).not.toBe(hash);
+  });
+
+  it('produces the same hash when the database returns carts in a different order', () => {
+    const request = { fulfillment_method: 'pickup' };
+    const first = makeCheckoutQuote({ cartId: 'cart-a', restaurantId: 'restaurant-a', menuItemId: 'item-a' });
+    const second = makeCheckoutQuote({ cartId: 'cart-b', restaurantId: 'restaurant-b', menuItemId: 'item-b', quantity: 1 });
+    const checkout = {
+      ...first,
+      grandTotalKobo: first.grandTotalKobo + second.grandTotalKobo,
+      prepared: [...first.prepared, ...second.prepared],
+    };
+    const reordered = { ...checkout, prepared: [...checkout.prepared].reverse() };
+
+    expect(createCheckoutRequestHash(request, reordered)).toBe(createCheckoutRequestHash(request, checkout));
+  });
+
+  it('hashes normalized fulfilment details without trusting client price fields', () => {
     const request = {
       fulfillment_method: 'restaurant_delivery',
       delivery_address: '12 Main St',
@@ -29,10 +109,20 @@ describe('checkout idempotency', () => {
       delivery_lat: 6.5,
       delivery_lng: 3.4,
     };
-    const hash = createCheckoutRequestHash(request);
+    const checkout = makeCheckoutQuote();
+    checkout.fulfillmentMethod = 'restaurant_delivery';
+    checkout.state = 'Lagos';
+    checkout.grandTotalKobo += 50000;
+    checkout.prepared[0].deliveryKobo = 50000;
+    checkout.prepared[0].distanceKm = 2.5;
+    checkout.prepared[0].allocation.customerTotalKobo += 50000;
+    checkout.prepared[0].allocation.customerDeliveryFeeKobo = 50000;
+    checkout.prepared[0].allocation.riderPayoutKobo = 50000;
+    const hash = createCheckoutRequestHash(request, checkout);
+
     expect(hash).toMatch(/^[a-f0-9]{64}$/);
-    expect(createCheckoutRequestHash({ ...request, total_amount: 1 })).toBe(hash);
-    expect(createCheckoutRequestHash({ ...request, delivery_lat: 6.6 })).not.toBe(hash);
+    expect(createCheckoutRequestHash({ ...request, total_amount: 1 }, checkout)).toBe(hash);
+    expect(createCheckoutRequestHash({ ...request, delivery_lat: 6.6 }, checkout)).not.toBe(hash);
   });
 
   it('claims a new key and returns the existing initialized response on an exact retry', async () => {
