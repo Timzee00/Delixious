@@ -8,8 +8,10 @@ vi.mock('../src/utils/paystack.js', () => ({
 vi.mock('../src/utils/checkoutIdempotency.js', () => ({
   claimCheckoutIdempotency: vi.fn(async () => ({ status: 'claimed', attempt: { id: 'attempt-1' } })),
   completeCheckoutIdempotency: vi.fn(async () => undefined),
+  createCheckoutContextHash: vi.fn(() => 'b'.repeat(64)),
   createCheckoutRequestHash: vi.fn(() => 'a'.repeat(64)),
   failCheckoutIdempotency: vi.fn(async () => undefined),
+  findCheckoutIdempotency: vi.fn(async () => null),
   linkCheckoutIdempotency: vi.fn(async () => undefined),
   validateCheckoutIdempotencyKey: vi.fn(key => {
     if (typeof key !== 'string') {
@@ -26,8 +28,10 @@ import { getPaystackEnvironment, initializeTransaction } from '../src/utils/pays
 import {
   claimCheckoutIdempotency,
   completeCheckoutIdempotency,
+  createCheckoutContextHash,
   createCheckoutRequestHash,
   failCheckoutIdempotency,
+  findCheckoutIdempotency,
   linkCheckoutIdempotency,
 } from '../src/utils/checkoutIdempotency.js';
 import { checkout } from '../src/controllers/orders.controller.js';
@@ -76,7 +80,7 @@ function configureCheckout(method, replayOrders = null, cartItemOverrides = {}) 
 
   supabaseAdmin.from.mockImplementation(table => {
     if (table === 'carts') {
-      return makeQuery({ data: [{ id: 'cart-1', restaurant_id: 'restaurant-1' }], error: null });
+      return makeQuery({ data: cartItemOverrides.emptyCart ? [] : [{ id: 'cart-1', restaurant_id: 'restaurant-1' }], error: null });
     }
     if (table === 'wallet_settings') {
       return makeQuery({ data: { restaurant_commission_bps: 1000, allow_interstate_delivery: false }, error: null });
@@ -93,7 +97,7 @@ function configureCheckout(method, replayOrders = null, cartItemOverrides = {}) 
           quantity: cartItemOverrides.quantity ?? 2,
           special_instructions: cartItemOverrides.special_instructions ?? null,
           selected_extras: cartItemOverrides.selected_extras ?? [],
-          menu_items: { id: 'item-1', name: 'Jollof rice', price: '1000.00', is_available: true, restaurant_id: 'restaurant-1', extras: [] },
+          menu_items: { id: 'item-1', name: 'Jollof rice', price: cartItemOverrides.price ?? '1000.00', is_available: cartItemOverrides.available ?? true, restaurant_id: 'restaurant-1', extras: [] },
         }],
         error: null,
       });
@@ -301,6 +305,100 @@ describe('checkout fulfilment options', () => {
     });
     expect(initializeTransaction).not.toHaveBeenCalled();
     expect(completeCheckoutIdempotency).not.toHaveBeenCalled();
+  });
+
+  it('replays the initialized payment after successful payment cleanup empties the cart', async () => {
+    const storedResponse = {
+      message: 'Orders created. Redirect the customer to Paystack to complete payment.',
+      checkout_group_id: 'group-1',
+      quote: { fulfillment_method: 'pickup', total_amount: 2000 },
+      payment: { reference: 'delixious_existing', authorization_url: 'https://paystack.test/authorize' },
+    };
+    const storedOrders = [{ id: 'order-1', checkout_group_id: 'group-1', user_id: 'customer-1' }];
+    configureCheckout('pickup', storedOrders, { emptyCart: true });
+    findCheckoutIdempotency.mockResolvedValue({
+      status: 'initialized',
+      response: storedResponse,
+      checkoutGroupId: 'group-1',
+    });
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, res, vi.fn());
+
+    expect(findCheckoutIdempotency).toHaveBeenCalledWith({
+      userId: 'customer-1',
+      key: 'checkout-attempt-0001',
+      requestContextHash: 'b'.repeat(64),
+    });
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({ ...storedResponse, orders: storedOrders });
+    expect(initializeTransaction).not.toHaveBeenCalled();
+    expect(completeCheckoutIdempotency).not.toHaveBeenCalled();
+  });
+
+  it('replays the initialized payment when the original cart item is no longer available', async () => {
+    const storedResponse = {
+      message: 'Orders created. Redirect the customer to Paystack to complete payment.',
+      checkout_group_id: 'group-1',
+      quote: { fulfillment_method: 'pickup', total_amount: 2000 },
+      payment: { reference: 'delixious_existing', authorization_url: 'https://paystack.test/authorize' },
+    };
+    const storedOrders = [{ id: 'order-1', checkout_group_id: 'group-1', user_id: 'customer-1' }];
+    configureCheckout('pickup', storedOrders, { available: false });
+    findCheckoutIdempotency.mockResolvedValue({
+      status: 'initialized',
+      response: storedResponse,
+      checkoutGroupId: 'group-1',
+    });
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({ ...storedResponse, orders: storedOrders });
+    expect(initializeTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a retry when the server-calculated menu price has changed', async () => {
+    let firstRequestHash;
+    createCheckoutRequestHash.mockImplementation((input, result) => String(
+      result.prepared[0].idempotencyItems[0].unit_price_kobo
+    ));
+    claimCheckoutIdempotency.mockImplementation(async ({ requestHash }) => {
+      if (firstRequestHash === undefined) {
+        firstRequestHash = requestHash;
+        return { status: 'claimed', attempt: { id: 'attempt-1' } };
+      }
+      return requestHash === firstRequestHash ? { status: 'initialized', response: {}, checkoutGroupId: 'group-1' } : { status: 'conflict' };
+    });
+
+    configureCheckout('pickup', null, { price: '1000.00' });
+    const firstRes = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, firstRes, vi.fn());
+    expect(firstRes.status).toHaveBeenCalledWith(201);
+
+    configureCheckout('pickup', null, { price: '1200.00' });
+    const retryRes = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
+    await checkout({
+      get: vi.fn(() => 'checkout-attempt-0001'),
+      body: { fulfillment_method: 'pickup' },
+      user: { id: 'customer-1', email: 'customer@example.com' },
+    }, retryRes, vi.fn());
+
+    expect(retryRes.status).toHaveBeenCalledWith(409);
+    expect(initializeTransaction).toHaveBeenCalledOnce();
   });
 
   it('rejects reuse of a key when the server cart contents have changed', async () => {
