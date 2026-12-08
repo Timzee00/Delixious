@@ -76,6 +76,12 @@ the same key returns HTTP 409; refresh the quote and start a new checkout
 intent only after checking the prior payment reference and payment status.
 An idempotent retry never initializes a second Paystack transaction.
 
+Rows created before migration 033 have a NULL context hash because their
+original request context was not persisted. They can still replay when the
+server can rebuild the original quote and its quote hash matches. If quote
+rebuilding fails, the fallback path deliberately returns a conflict for those
+legacy rows rather than replaying without a matching context hash.
+
 ## Health and logs
 
 - `GET /health` is a liveness response and does not imply database readiness.
