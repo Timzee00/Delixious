@@ -9,10 +9,9 @@ Use separate resources and values for staging and production:
 
 | Component | Staging | Production |
 |---|---|---|
-| Frontend | A dedicated Netlify site with production branch `staging-infrastructure` | Existing Netlify site |
-| API | Render service from `render.staging.yaml` | Existing service; do not assume `render.yaml` is live |
+| Frontend + API | One Render web service; Express serves `frontend/dist` and API routes under `/api` on the same origin | Existing Netlify/Render setup; untouched |
 | Database/Auth/Storage | A separate Supabase project | Existing production project |
-| Payments | Paystack test keys only; `PAYSTACK_EXPECTED_ENVIRONMENT=test` | Existing approved configuration |
+| Payments | Paystack test keys only; `PAYSTACK_EXPECTED_ENVIRONMENT=test`; automatic rider payouts disabled | Existing approved configuration; do not change as part of staging setup |
 
 Never copy production Supabase URLs or keys, Paystack credentials, customer
 data, or webhook destinations into staging. Keep the staging Supabase project
@@ -20,46 +19,44 @@ empty or use synthetic data.
 
 ## Configure staging
 
-1. Use the existing `staging-infrastructure` source branch. The Render blueprint is configured to deploy that branch. Import `render.staging.yaml` as
-   a separate Render service named `delixious-platform-staging`. Its
-   `autoDeployTrigger: off` disables automatic commit-triggered deployments
-   after creation. Render may still start an initial deploy when the blueprint
-   is imported, so do not import it until the staging values are ready and an
-   initial staging deploy is intended.
-2. Set the Render `FRONTEND_URL` and `PUBLIC_SITE_URL` to the exact staging
-   frontend HTTPS origin. Set all `SUPABASE_*` and `VITE_SUPABASE_*` variables
-   from one dedicated staging Supabase project. The browser values must use
-   that project's public anon key; the service-role key stays server-side.
+1. Use the existing `staging-infrastructure` source branch. A separate Render
+   Blueprint has been created in the Big Timzee workspace using
+   `render.staging.yaml`; its first sync is awaiting approval. The service is
+   configured on the Free plan, in Frankfurt, with automatic deployments off.
+   Do not approve the first sync until the staging environment variables below
+   are ready. The first approval creates a separate service and starts its
+   initial build.
+2. Set `FRONTEND_URL` and `PUBLIC_SITE_URL` to the exact HTTPS origin
+   assigned to the new staging Render service. The Express app serves the
+   frontend and API on that same origin, so no Netlify API proxy is needed
+   for staging. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_URL`, and
+   `VITE_SUPABASE_ANON_KEY` from one dedicated staging Supabase project.
+   The browser values must use that project's public anon key; the service-role
+   key stays server-side.
 3. Configure `PAYSTACK_SECRET_KEY` and `PAYSTACK_PUBLIC_KEY` with Paystack
-   test keys. The backend refuses a live secret while
-   `PAYSTACK_EXPECTED_ENVIRONMENT=test` is set. Do not enable transfers,
-   settlements, or production webhooks.
-4. Create a separate Netlify site from this repository with `staging-infrastructure` selected as its production branch, and use the root
-   `netlify.toml` (base `frontend`, publish `dist`). Set the site's build
-   environment variable `DELIXIOUS_API_ORIGIN` to the staging Render HTTPS
-   origin, for example
-   `https://delixious-platform-staging.onrender.com`. It must be an origin
-   without a path. Also set `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_ANON_KEY` from the same staging Supabase project used by
-   Render. Netlify generates `/api/*` proxy rules before the SPA fallback.
-   Set these site-specific values before its first build. The generated API
-   proxy is required; a missing or invalid value fails the build rather than
-   silently targeting production.
-5. Before the existing production Netlify site builds with this repository,
-   configure its own `DELIXIOUS_API_ORIGIN` to its currently approved
-   production backend origin. This is a non-secret routing setting, not a
-   credential. It is not changed by this task; without it, the build fails
-   closed. Keep that site's existing production `VITE_SUPABASE_*` values
-   mapped only to the production Supabase project.
-6. Only after reviewing those values should an operator manually deploy the
-   staging Render service and staging Netlify site. No deployment is
-   authorized or performed by this runbook.
+   test keys only. `PAYSTACK_EXPECTED_ENVIRONMENT=test` rejects a live
+   secret. `ENABLE_AUTOMATIC_RIDER_PAYOUTS=false` is explicit in the
+   staging Blueprint; do not enable transfers, settlements, or production
+   webhooks.
+4. The staging Render build installs the two lockfiles, runs the backend
+   tests, runs the frontend tests, and builds the production frontend before
+   the service can start. This provides a staging build gate independent of
+   GitHub Actions. A failure must be fixed before the service is considered
+   ready.
+5. Keep the existing `delixious.netlify.app` site and existing production
+   Render service on their current approved branches and settings. This
+   staging setup does not reconfigure either production service.
+6. Only after reviewing the isolated database and all nine required manual
+   environment values should an operator approve the Render Blueprint's
+   initial sync. No service has been deployed by this runbook.
 
 The backend accepts only the configured `FRONTEND_URL` for credentialed CORS.
 Production-mode origins must use HTTPS. Cookies remain host-only, HttpOnly
-for authentication, Secure in production, and SameSite=Lax; Netlify proxies
-API calls through the frontend origin so browsers do not need third-party
-cookies. The CSRF cookie remains readable by the frontend by design.
+for authentication, Secure in production, and SameSite=Lax. Because the
+staging frontend and API share one Render origin, browser sessions do not
+depend on cross-site cookies or a third-party API proxy. The CSRF cookie
+remains readable by the frontend by design.
 
 ## Checkout retry behaviour
 
@@ -127,19 +124,17 @@ For a staging smoke check after an approved deployment, verify:
 These configuration changes do not modify the database schema, so no database
 rollback is required. Do not attempt automatic destructive migration reversal.
 
-1. Stop promotion of the affected staging deploy. Keep the staging frontend
-   pointed only at the staging API.
-2. In Render, redeploy the last known-good staging backend deploy. In Netlify,
-   restore the last known-good staging frontend deploy. Keep the two versions
-   compatible and retain the correct staging `DELIXIOUS_API_ORIGIN`.
-3. Recheck `/health/ready`, the frontend `/api` proxy, and cookie/session
-   behavior before reopening staging.
+1. Stop promotion of the affected staging deploy.
+2. In Render, redeploy the last known-good staging deploy. Keep the staging
+   frontend and API on the same staging service and verify that the service
+   still uses only the staging Supabase and Paystack test credentials.
+3. Recheck `/health/ready`, a public frontend route, API login/session
+   behavior, and the CSRF flow before reopening staging.
 4. If routing or secrets are misconfigured, disable the staging deploy and
    correct the values in the hosting dashboard. Never point staging at
    production as a rollback shortcut.
 5. Production rollback is a separate operator-approved action against the
-   actual production services. The repository's Render blueprint does not
-   establish which service is live.
+   actual production services.
 
 ## Dependency security review
 
