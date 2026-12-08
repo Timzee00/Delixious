@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    branch: staging
+    branch: staging-infrastructure
     autoDeployTrigger: off
     buildCommand: npm ci --include=dev && npm run build:frontend
     startCommand: npm start
