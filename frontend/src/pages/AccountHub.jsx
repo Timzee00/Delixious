@@ -55,7 +55,7 @@ export default function AccountHub() {
           <p className="mt-2 text-sm text-ink-soft">Sign in to track orders, save favorites and manage your account.</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link to="/login" className="inline-flex min-h-11 items-center rounded-xl bg-pepper px-5 text-sm font-semibold text-white">Sign in</Link>
-            <Link to="/signup" className="inline-flex min-h-11 items-center rounded-xl border border-hairline px-5 text-sm font-semibold text-ink">Create account</Link>
+            <Link to="/welcome" className="inline-flex min-h-11 items-center rounded-xl border border-hairline px-5 text-sm font-semibold text-ink">Create account</Link>
           </div>
         </div>
       )}
@@ -82,7 +82,7 @@ export default function AccountHub() {
       <div className="mt-7 rounded-2xl border border-hairline bg-paper p-5">
         <h2 className="font-display text-lg font-bold text-ink">Grow with Delixious</h2>
         <p className="mt-2 text-sm text-ink-soft">Own a restaurant or deliver food? Apply to join the platform.</p>
-        <Link to="/signup" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-pepper hover:underline">Become a partner <Icon name="chevron" size={16}/></Link>
+        <Link to="/welcome" className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-pepper hover:underline">Become a partner <Icon name="chevron" size={16}/></Link>
       </div>
 
       {isAuthenticated && <div className="mt-6">

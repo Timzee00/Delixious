@@ -107,7 +107,7 @@ export default function Login() {
             <div className="mt-10 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 pt-5 text-xs text-white/45">
               <Link to="/" className="transition-colors hover:text-white">Home</Link>
               <Link to="/restaurants" className="transition-colors hover:text-white">Browse menu</Link>
-              <Link to="/signup" className="transition-colors hover:text-white">Create account</Link>
+              <Link to="/welcome" className="transition-colors hover:text-white">Create account</Link>
             </div>
           </div>
         </section>
@@ -176,7 +176,7 @@ export default function Login() {
 
             <p className="text-center text-sm text-ink-soft">
               New to Delixious?{' '}
-              <Link to="/signup" className="font-semibold text-pepper hover:underline">
+              <Link to="/welcome" className="font-semibold text-pepper hover:underline">
                 Create an account
               </Link>
             </p>

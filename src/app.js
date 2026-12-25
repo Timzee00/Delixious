@@ -1,5 +1,6 @@
 import adminRoutes from './routes/admin.routes.js';
 import walletRoutes from './routes/wallet.routes.js';
+import onboardingRoutes from './routes/onboarding.routes.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -91,7 +92,8 @@ app.use(requestContext);
 // Dynamic customer, order, account and payment responses must never be cached
 // by an intermediate reverse proxy or shared CDN.
 app.use('/api', (req, res, next) => {
-  res.set('Cache-Control', 'private, no-store');
+  const pub=req.method==='GET'&&/^\/(restaurants|menu-items|search)(\/|$)/.test(req.path);
+  res.set('Cache-Control', pub?'public, max-age=30, s-maxage=120, stale-while-revalidate=300':'private, no-store');
   next();
 });
 app.use(csrfProtection);
@@ -105,7 +107,8 @@ const limiter = rateLimit({
 });
 app.use('/api', limiter);
 
-app.get('/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ status: 'ok', service:'delixious', version:process.env.npm_package_version||'1.0.0', uptime_seconds:Math.round(process.uptime()), timestamp: new Date().toISOString() }));
+app.get('/api/health', async (req,res)=>{const started=Date.now();try{const {error}=await supabaseAdmin.from('restaurants').select('id',{count:'exact',head:true}).limit(1);res.status(error?503:200).json({status:error?'degraded':'ok',database:error?'unavailable':'ok',latency_ms:Date.now()-started,timestamp:new Date().toISOString()})}catch{res.status(503).json({status:'degraded',database:'unavailable',latency_ms:Date.now()-started})}});
 
 const openapiDocument = JSON.parse(fs.readFileSync(path.join(__dirname, '../openapi.json'), 'utf-8'));
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapiDocument));
@@ -124,6 +127,7 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/favorites', favoritesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/wallet', walletRoutes);
+app.use('/api/onboarding', onboardingRoutes);
 
 // Branded, shareable PNGs are rendered on demand from trusted SVG templates.
 // No user-supplied image URL is fetched or embedded by these handlers.

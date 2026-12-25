@@ -1,0 +1,10 @@
+import {Router} from 'express';import rateLimit from 'express-rate-limit';
+import {requireAuth,requireRole} from '../middleware/auth.js';import {validate} from '../middleware/validate.js';
+import {onboardingSchema,onboardingListSchema} from '../schemas/onboarding.schema.js';
+import {submitOnboarding,getMyOnboarding,listOnboarding,reviewOnboarding} from '../controllers/onboarding.controller.js';
+const router=Router();const limiter=rateLimit({windowMs:15*60*1000,max:20,standardHeaders:true,legacyHeaders:false});
+router.post('/',limiter,requireAuth,validate({body:onboardingSchema}),submitOnboarding);
+router.get('/me',requireAuth,getMyOnboarding);
+router.get('/',requireAuth,requireRole('admin'),validate({query:onboardingListSchema}),listOnboarding);
+router.patch('/:userId/review',limiter,requireAuth,requireRole('admin'),reviewOnboarding);
+export default router;

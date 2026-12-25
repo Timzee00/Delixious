@@ -1,10 +1,11 @@
-import { lazy, Suspense } from 'react';
-import { Navigate, Routes, Route } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
+import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar.jsx';
 import Footer from './components/Footer.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import PageLoader from './components/PageLoader.jsx';
+import EntrySplash, { ENTRY_SEEN_KEY } from './components/EntrySplash.jsx';
 
 const Home = lazy(() => import('./pages/Home.jsx'));
 const AccountHub = lazy(() => import('./pages/AccountHub.jsx'));
@@ -30,17 +31,28 @@ const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
 const RiderDashboard = lazy(() => import('./pages/RiderDashboard.jsx'));
 const Wallet = lazy(() => import('./pages/Wallet.jsx'));
+const Welcome = lazy(() => import('./pages/Welcome.jsx'));
+const Onboarding = lazy(() => import('./pages/Onboarding.jsx'));
 
 export default function App() {
+  const { pathname } = useLocation();
+  const isEntryFlow = pathname === '/welcome' || pathname.startsWith('/onboarding/');
+  const [showEntry, setShowEntry] = useState(() => {
+    try { return pathname === '/' && !window.sessionStorage.getItem(ENTRY_SEEN_KEY); }
+    catch { return false; }
+  });
   return (
     <div className="flex min-h-screen flex-col bg-sand">
+      {showEntry && <EntrySplash onDone={() => setShowEntry(false)} />}
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-pepper focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">Skip to main content</a>
-      <Navbar />
-      <main id="main-content" className="flex-1 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
+      {!isEntryFlow && <Navbar />}
+      <main id="main-content" className={isEntryFlow ? 'flex-1' : 'flex-1 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0'}>
         <ErrorBoundary>
           <Suspense fallback={<PageLoader />}>
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/welcome" element={<Welcome />} />
+              <Route path="/onboarding/:role" element={<Onboarding />} />
               <Route path="/explore" element={<Home explore />} />
               <Route path="/account" element={<AccountHub />} />
               <Route path="/restaurants" element={<Restaurants />} />
@@ -71,7 +83,7 @@ export default function App() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <Footer />
+      {!isEntryFlow && <Footer />}
     </div>
   );
 }

@@ -3,10 +3,9 @@ import { Link, useLocation } from 'react-router-dom';
 import api from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
-import FoodCard from '../components/FoodCard.jsx';
-import HeroFoodCarousel from '../components/HeroFoodCarousel.jsx';
-import DishCarousel from '../components/DishCarousel.jsx';
-import RestaurantCard from '../components/RestaurantCard.jsx';
+import MovieHero from '../components/MovieHero.jsx';
+import FavoriteButton from '../components/FavoriteButton.jsx';
+import Img from '../components/Img.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import Modal from '../components/Modal.jsx';
 import { GridSkeleton, EmptyState, ErrorState } from '../components/StateViews.jsx';
@@ -17,42 +16,100 @@ import { BUSINESS_TYPES } from '../data/businessTypes.js';
 
 const CUISINES = ['All', 'Nigerian', 'Continental', 'Chinese', 'Fast Food', 'Grills', 'Seafood', 'Pastries'];
 const CATEGORIES = [
-  { name: 'Rice', search: 'rice', icon: 'cooking-pot', pattern: /rice|jollof/i },
-  { name: 'Shawarma', search: 'shawarma', icon: 'sandwich', pattern: /shawarma|wrap/i },
-  { name: 'Swallow', search: 'swallow', icon: 'soup', pattern: /amala|eba|fufu|pounded|swallow|semo/i },
-  { name: 'Grills', search: 'grill', icon: 'flame', pattern: /grill|asun|suya|barbecue/i },
+  { name: 'Jollof', search: 'jollof', icon: 'cooking-pot', img: '/images/home/jollof.jpg', pattern: /jollof/i },
+  { name: 'Rice', img: '/images/home/jollof.jpg', search: 'rice', icon: 'cooking-pot', pattern: /rice|jollof/i },
+  { name: 'Shawarma', img: '/images/home/shawarma.jpg', search: 'shawarma', icon: 'sandwich', pattern: /shawarma|wrap/i },
+  { name: 'Swallow', img: '/images/home/swallow.jpg', search: 'swallow', icon: 'soup', pattern: /amala|eba|fufu|pounded|swallow|semo/i },
+  { name: 'Grills', img: '/images/home/grills.jpg', search: 'grill', icon: 'flame', pattern: /grill|asun|suya|barbecue/i },
 ];
 
 const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'preparing', 'out_for_delivery']);
 
-function SectionTitle({ eyebrow, title, action, children }) {
+function Row({ title, action, children }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        {eyebrow && <p className="mb-1 font-mono text-[11px] font-semibold uppercase tracking-[0.17em] text-pepper">{eyebrow}</p>}
-        <h2 className="font-display text-xl font-bold tracking-tight text-ink sm:text-2xl">{title}</h2>
-        {children}
+    <section className="mt-8">
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <h2 className="font-display text-lg font-bold tracking-tight text-white sm:text-xl">{title}</h2>
+        {action}
       </div>
-      {action}
-    </div>
+      <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6">{children}</div>
+    </section>
   );
 }
 
-function CategoryCircle({ category, food, active, onChoose }) {
+function Poster({ img, name, sub, price, to, onClick, active, wide }) {
+  const inner = (<>
+    <img src={img} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+    <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent"/>
+    {price && <span className="absolute right-2 top-2 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-ink">{price}</span>}
+    <span className="absolute inset-x-0 bottom-0 p-3">
+      <strong className="block truncate font-display text-sm font-bold text-white">{name}</strong>
+      {sub && <span className="block truncate text-[11px] text-white/75">{sub}</span>}
+    </span>
+  </>);
+  const cls = 'group relative block shrink-0 snap-start overflow-hidden rounded-2xl bg-[#241a16] text-left ' +
+    (wide ? 'aspect-[16/10] w-[78vw] max-w-[340px] sm:w-[340px]' : 'aspect-[2/3] w-[132px] sm:w-[168px]') +
+    (active ? ' ring-2 ring-pepper' : '');
+  return to
+    ? <Link to={to} className={cls} aria-label={name}>{inner}</Link>
+    : <button type="button" onClick={onClick} aria-pressed={active} className={cls}>{inner}</button>;
+}
+
+function PosterDish({ item, onAdd, adding }) {
+  const restaurant = item.restaurants;
+  const to = '/restaurants/' + (restaurant?.id || item.restaurant_id);
+  const closed = restaurant?.is_open === false || item.is_available === false;
+  const rating = Number(restaurant?.rating_avg || 0);
   return (
-    <button type="button" onClick={() => onChoose(category.search)}
-      aria-pressed={active}
-      className={'group flex w-full min-w-0 flex-col items-center gap-2 rounded-[22px] border p-2.5 text-center transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pepper sm:p-3 ' +
-        (active ? 'border-pepper bg-pepper text-white shadow-md shadow-pepper/15' : 'border-[#F3E7DE] bg-white text-ink hover:border-pepper/40 hover:shadow-sm')}>
-      <span className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-[16px] bg-[#FFF0E6]">
-        {food?.image_url ? (
-          <img src={food.image_url} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-        ) : (
-          <span className="flex h-full w-full items-center justify-center text-pepper"><Icon name={category.icon} size={31}/></span>
-        )}
-      </span>
-      <span className="text-xs font-semibold leading-tight sm:text-sm">{category.name}</span>
-    </button>
+    <article className="group relative aspect-[2/3] w-[160px] shrink-0 snap-start overflow-hidden rounded-2xl bg-[#241a16] sm:w-[196px]">
+      <Link to={to} aria-label={'View ' + item.name} className="absolute inset-0">
+        <Img src={item.image_url} alt={item.name} fallbackText={item.name?.[0]}
+          frameClassName="absolute inset-0 overflow-hidden bg-[#2b1d16]"
+          imgClassName="h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+        <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent"/>
+      </Link>
+      {rating > 0 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-md"><Icon name="star" size={12} className="fill-[#FFC46B] text-[#FFC46B]"/>{rating.toFixed(1)}</span>}
+      <div className="absolute inset-x-0 bottom-0 p-3">
+        <Link to={to} className="block truncate font-display text-sm font-bold text-white">{item.name}</Link>
+        <p className="truncate text-[11px] text-white/70">{restaurant?.name || ''}</p>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="font-display text-sm font-bold text-[#FFC46B]">{formatNaira(item.price)}</span>
+          {item.extras?.length
+            ? <Link to={to} className="inline-flex min-h-8 items-center rounded-full bg-pepper px-3 text-[11px] font-bold text-white">Options</Link>
+            : <button type="button" onClick={() => onAdd?.(item)} disabled={adding || closed}
+                aria-label={'Add ' + item.name + ' to cart'}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full bg-pepper px-3 text-[11px] font-bold text-white disabled:bg-white/25">
+                {closed ? 'Closed' : adding ? '…' : <>Add <Icon name="plus" size={12}/></>}
+              </button>}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function PosterRestaurant({ restaurant, isFavorite, favoriteBusy, onToggleFavorite }) {
+  const to = '/restaurants/' + (restaurant.slug || restaurant.id);
+  const rating = Number(restaurant.rating_avg || 0);
+  return (
+    <article className="group relative aspect-[16/10] w-[78vw] max-w-[340px] shrink-0 snap-start overflow-hidden rounded-2xl bg-[#241a16] sm:w-[340px]">
+      <Link to={to} aria-label={restaurant.name} className="absolute inset-0">
+        <Img src={restaurant.cover_image_url || restaurant.logo_url} alt={restaurant.name} fallbackText={restaurant.name?.[0]}
+          frameClassName="absolute inset-0 overflow-hidden bg-[#2b1d16]"
+          imgClassName="h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+        <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent"/>
+      </Link>
+      {onToggleFavorite && <div className="absolute right-2.5 top-2.5"><FavoriteButton active={isFavorite} onClick={onToggleFavorite} disabled={favoriteBusy}/></div>}
+      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3.5">
+        <div className="min-w-0">
+          <Link to={to} className="block truncate font-display text-base font-bold text-white">{restaurant.name}</Link>
+          <p className="truncate text-[11px] text-white/70">{restaurant.cuisine_type || restaurant.address || ''}</p>
+        </div>
+        <span className="flex shrink-0 items-center gap-2 text-[11px] font-bold text-white">
+          {rating > 0 && <span className="inline-flex items-center gap-1"><Icon name="star" size={12} className="fill-[#FFC46B] text-[#FFC46B]"/>{rating.toFixed(1)}</span>}
+          <span className={'h-2 w-2 rounded-full ' + (restaurant.is_open ? 'bg-emerald-400' : 'bg-white/40')} aria-label={restaurant.is_open ? 'Open' : 'Closed'}/>
+        </span>
+      </div>
+    </article>
   );
 }
 
@@ -303,169 +360,135 @@ export default function Home({ explore = false }) {
     setFiltersOpen(false);
     setFilterError('');
   };
-  const restaurantLink = id => '/restaurants/' + id;
+  const heroSlides = useMemo(() => {
+    const fromFoods = foods.filter(f => f.image_url).slice(0, 5).map(f => ({
+      img: f.image_url, name: f.name, sub: f.restaurants?.name || '',
+      price: formatNaira(f.price), rating: Number(f.restaurants?.rating_avg || 0),
+      tag: f.category || '', to: '/restaurants/' + (f.restaurants?.id || f.restaurant_id),
+    }));
+    if (fromFoods.length >= 2) return fromFoods;
+    return [
+      { img: '/images/home/hero.jpg', name: 'Jollof & grills', to: '/explore?q=jollof' },
+      { img: '/images/home/shawarma.jpg', name: 'Shawarma', to: '/explore?q=shawarma' },
+      { img: '/images/home/grills.jpg', name: 'Suya & grills', to: '/explore?q=suya' },
+      { img: '/images/home/swallow.jpg', name: 'Swallow', to: '/explore?q=swallow' },
+      { img: '/images/home/deal.jpg', name: 'Under ₦3,000', to: '/explore?max=3000' },
+    ];
+  }, [foods]);
   const resetFilters = () => { setQuery(''); setCuisine('All'); setBusinessType('All'); setOpenOnly(false); setMaxPrice(false); setFilterMinPrice(''); setFilterMaxPrice(''); setMinRating(''); setSort('newest'); setFilterDraft({ minPrice: '', maxPrice: '', minRating: '', sort: 'newest', businessType: 'All' }); setFilterError(''); };
   const chip = (active, label, action) => (
     <button key={label} type="button" onClick={action} aria-pressed={active}
       className={'min-h-10 shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pepper sm:text-sm ' +
-        (active ? 'border-pepper bg-pepper text-white' : 'border-hairline bg-paper text-ink-soft hover:border-pepper hover:text-pepper')}>
+        (active ? 'border-pepper bg-pepper text-white' : 'border-white/20 bg-white/10 text-white hover:border-pepper')}>
       {label}
     </button>
   );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-10 pt-5 sm:px-6 sm:pt-8">
+    <div className="mx-auto max-w-7xl px-4 pb-10 pt-4 sm:px-6 sm:pt-6">
+      <div className="rounded-[32px] bg-[#161110] px-4 py-4 text-white shadow-[0_24px_70px_rgba(22,17,16,0.35)] sm:px-6 sm:py-6">
       {!explore && activeOrder && (
-        <Link to={'/orders/' + activeOrder.id}
-          className="mb-5 flex items-center justify-between gap-4 rounded-2xl border border-pepper/20 bg-paper p-4 transition-colors hover:bg-pepper/5">
+        <Link to={'/orders/' + activeOrder.id} className="mb-4 flex items-center justify-between gap-4 rounded-2xl bg-white/10 p-4 backdrop-blur-md">
           <span className="flex min-w-0 items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-pepper/10 text-pepper"><Icon name="receipt" size={22}/></span>
-            <span className="min-w-0">
-              <strong className="block truncate font-display text-sm text-ink">Your order is {activeOrder.status.replace(/_/g, ' ')}</strong>
-              <span className="block truncate text-xs text-ink-soft">{activeOrder.restaurants?.name || 'View your order status'}</span>
-            </span>
+            <Icon name="receipt" size={22}/>
+            <strong className="truncate text-sm">Order {activeOrder.status.replace(/_/g, ' ')}</strong>
           </span>
-          <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-pepper">Track <Icon name="chevron" size={16}/></span>
+          <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-[#FFC46B]">Track <Icon name="chevron" size={16}/></span>
         </Link>
       )}
 
-      <section id="discover" className="mb-5 flex scroll-mt-24 items-center gap-2 sm:mb-6 sm:gap-3">
+      {!explore && <MovieHero slides={heroSlides} />}
+
+      <section id="discover" className="mt-4 flex scroll-mt-24 items-center gap-2 sm:gap-3">
         <SearchField id="discover-dishes" label="Search dishes or ingredients" value={query} onChange={setQuery}
-          placeholder="Search for meals, restaurants..." className="min-w-0 flex-1" />
+          placeholder="Search food, restaurants…" className="min-w-0 flex-1" />
         <button type="button" onClick={openFilterPanel} aria-haspopup="dialog" aria-expanded={filtersOpen}
-          className="relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-hairline bg-paper px-3.5 text-sm font-semibold text-ink shadow-sm transition hover:border-pepper hover:text-pepper sm:min-h-12 sm:px-5">
+          className="relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-white/10 px-3.5 text-sm font-semibold text-white backdrop-blur-md transition hover:bg-white/20 sm:min-h-12 sm:px-5">
           <Icon name="filter" size={18}/><span>Filter</span>
           {activeFilterCount > 0 && <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-pepper px-1 text-[10px] font-bold text-white">{activeFilterCount}</span>}
         </button>
       </section>
+
       {!explore && (
-        <div className="mb-5 text-xs text-ink-soft">Searches current restaurant menus. Delivery availability is confirmed at checkout.</div>
-      )}
-      {!explore && (
-        <section className="relative isolate overflow-hidden rounded-[28px] bg-pepper text-white sm:rounded-[36px]">
-          <div className="pointer-events-none absolute -right-12 -top-28 h-72 w-72 rounded-full border-[38px] border-white/10 sm:h-[440px] sm:w-[440px]"/>
-          <div className="relative grid items-center gap-5 px-6 py-9 sm:px-10 sm:py-12 lg:grid-cols-[1.05fr_0.95fr] lg:px-14 lg:py-16">
-            <div className="relative z-10">
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.22em] text-white/80">GOOD FOOD. GOOD MOOD.</p>
-              <h1 className="mt-4 max-w-[630px] font-display text-[clamp(2.5rem,5.5vw,5.75rem)] font-bold leading-[1.04] tracking-tight">
-                What are you <span className="text-[#FFE0A9]">craving</span> today?
-              </h1>
-              <p className="mt-5 max-w-md text-sm leading-relaxed text-white/90 sm:text-base">
-                Find your next delicious meal from kitchens on Delixious. Discover dishes, pick a restaurant and order with confidence.
-              </p>
-              <Link to="/explore" className="mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-paper px-6 py-3 text-sm font-bold text-pepper shadow-lg shadow-ink/10 transition-transform hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-                Explore dishes <Icon name="chevron" size={17}/>
-              </Link>
-            </div>
-            <HeroFoodCarousel items={foods} />
-          </div>
-        </section>
+        <Row title="Tonight" action={<Link to="/explore" className="text-sm font-semibold text-[#FFC46B]">See all</Link>}>
+          <Poster img="/images/home/jollof.jpg" name="Under ₦3,000" to="/explore?max=3000" />
+          <Poster img="/images/home/grills.jpg" name="Grills & suya" to="/explore?q=suya" />
+          <Poster img="/images/home/shawarma.jpg" name="Shawarma" to="/explore?q=shawarma" />
+          <Poster img="/images/home/deal.jpg" name="Choose your role" sub="Eat · Sell · Deliver" to="/welcome" />
+        </Row>
       )}
 
-
-
-      {!explore && <section className="mt-9" aria-label="Explore food business categories">
-        <SectionTitle eyebrow="SHOP BY CATEGORY" title="What are you in the mood for?" action={<Link to="/restaurants" className="text-sm font-semibold text-pepper hover:underline">All businesses</Link>}/>
-        <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto pb-2 sm:gap-4">
-          {BUSINESS_TYPES.map(type => (
-            <Link key={type.value} to={'/restaurants?business_type=' + encodeURIComponent(type.value)}
-              className="flex w-[142px] shrink-0 snap-start flex-col items-start gap-3 rounded-[22px] border border-[#F3E7DE] bg-white p-3 transition hover:-translate-y-0.5 hover:border-pepper/50 hover:shadow-sm sm:w-[164px] sm:p-4">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#FFF0E6] text-pepper"><Icon name={type.icon} size={25}/></span>
-              <span className="text-sm font-bold leading-tight text-ink">{type.label}</span>
-              <span className="text-xs font-semibold text-pepper">Explore <Icon name="arrow-right" size={13} className="ml-1 inline-block"/></span>
-            </Link>
+      {!explore && (
+        <Row title="Categories">
+          {CATEGORIES.map((cat, idx) => (
+            <Poster key={cat.name} img={categoryPhotos[idx]?.image_url || cat.img} name={cat.name}
+              active={query.trim().toLowerCase() === cat.search} onClick={() => setQuery(cat.search)} />
           ))}
-        </div>
-      </section>}
+          {BUSINESS_TYPES.map(type => (
+            <Poster key={type.value} img="/images/home/hero.jpg" name={type.label}
+              to={'/restaurants?business_type=' + encodeURIComponent(type.value)} />
+          ))}
+        </Row>
+      )}
 
-      {!explore && <section aria-labelledby="category-heading" className="mt-9">
-        <SectionTitle title="What sounds good?" action={<Link to="/explore" className="text-sm font-semibold text-pepper hover:underline">View all</Link>}/>
-        <div id="category-heading" className="sr-only">Food categories</div>
-        <div className="no-scrollbar flex snap-x gap-3 overflow-x-auto pb-2 sm:gap-4">
-          {CATEGORIES.map((cat, idx) => <div key={cat.name} className="w-[112px] shrink-0 snap-start sm:w-[140px]">
-            <CategoryCircle category={cat} food={categoryPhotos[idx]} active={query.trim().toLowerCase() === cat.search} onChoose={setQuery}/>
-          </div>)}
-        </div>
-      </section>}
-
-      <section aria-label="Quick food filters" className="mt-5 flex flex-wrap gap-2 pb-1">
-        {chip(openOnly, 'Open now', () => setOpenOnly(value => !value))}
-        {chip(maxPrice, 'Under ₦3,000', () => { setMaxPrice(value => !value); setFilterMaxPrice(''); })}
-        {hasFilters && chip(false, 'Clear filters', resetFilters)}
+      <section aria-label="Quick filters" className="mt-5 flex flex-wrap gap-2">
+        {chip(openOnly, 'Open now', () => setOpenOnly(v => !v))}
+        {chip(maxPrice, 'Under ₦3,000', () => { setMaxPrice(v => !v); setFilterMaxPrice(''); })}
+        {hasFilters && chip(false, 'Clear', resetFilters)}
       </section>
 
-      {isAuthenticated && favoriteFoods.length > 0 && !hasFilters && !explore && <section className="mt-9">
-        <SectionTitle eyebrow="MADE FOR YOU" title="From your favorite kitchens"
-          action={<Link to="/favorites" className="text-sm font-semibold text-pepper hover:underline">Manage favorites</Link>}/>
-        {favoriteError && <p role="alert" className="mb-3 text-sm text-danger">{favoriteError}</p>}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
-          {favoriteFoods.slice(0, 4).map(item => <FoodCard key={item.id} item={item} onAdd={addToCart} adding={addBusy === item.id}/>)}
-        </div>
-      </section>}
+      {isAuthenticated && favoriteFoods.length > 0 && !hasFilters && !explore && (
+        <Row title="Your favourites" action={<Link to="/favorites" className="text-sm font-semibold text-[#FFC46B]">Manage</Link>}>
+          {favoriteFoods.slice(0, 8).map(item => <PosterDish key={item.id} item={item} onAdd={addToCart} adding={addBusy === item.id}/>)}
+        </Row>
+      )}
+      {favoriteError && <p role="alert" className="mt-3 text-sm text-red-300">{favoriteError}</p>}
 
-      <section className="mt-9" aria-live="polite">
-        <SectionTitle eyebrow="FRESH FROM THE MARKETPLACE" title={explore ? 'Discover dishes' : 'Meals worth exploring'}
-          action={<Link to="/restaurants" className="text-sm font-semibold text-pepper hover:underline">Explore restaurants</Link>}>
-          {debouncedQuery && <p className="mt-1 text-sm text-ink-soft">Results for “{debouncedQuery}”</p>}
-        </SectionTitle>
-        {foodLoading ? <GridSkeleton/> : foodError ? (
-          <ErrorState message={foodError} onRetry={() => setFoodRetry(value => value + 1)} />
-        ) : foods.length ? (
-          <>
-            <DishCarousel items={foods} onAdd={addToCart} addingId={addBusy} />
-            {foods.length < foodTotal && <div className="mt-7 flex flex-col items-center gap-2">
-              <p className="text-xs text-ink-soft">Showing {foods.length.toLocaleString()} of {foodTotal.toLocaleString()} dishes</p>
-              {foodMoreError && <p role="alert" className="text-sm text-danger">{foodMoreError}</p>}
-              <button type="button" onClick={loadMoreFoods} disabled={foodLoadingMore} className="min-h-11 rounded-xl border border-pepper px-6 text-sm font-semibold text-pepper hover:bg-pepper/5 disabled:opacity-50">
-                {foodLoadingMore ? 'Loading dishes…' : foodMoreError ? 'Retry loading dishes' : 'Load more dishes'}
-              </button>
-            </div>}
-          </>
-        ) : <div className="rounded-2xl border border-hairline bg-paper p-6">
-          <EmptyState message="No dishes match those filters right now." />
-          <button type="button" onClick={resetFilters} className="mt-3 text-sm font-semibold text-pepper underline">Clear filters</button>
-        </div>}
-      </section>
-
-      {!explore && pastOrder && <section className="mt-10 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-hairline bg-paper p-5">
-        <div>
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-wide text-pepper">WELCOME BACK</p>
-          <h2 className="mt-1 font-display text-lg font-bold text-ink">Craving something familiar?</h2>
-          <p className="mt-1 text-sm text-ink-soft">Visit {pastOrder.restaurants?.name || 'a restaurant from your orders'} again.</p>
-        </div>
-        <Link to="/orders" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-pepper px-4 py-2.5 text-sm font-bold text-pepper hover:bg-pepper/5">
-          Previous orders <Icon name="chevron" size={17}/>
-        </Link>
-      </section>}
-
-      <section className="mt-12">
-        <SectionTitle eyebrow="EXPLORE THE MARKETPLACE" title="Food businesses on Delixious"
-          action={<Link to="/restaurants" className="text-sm font-semibold text-pepper hover:underline">See all businesses</Link>}/>
-        {restaurantLoading ? <GridSkeleton/> : restaurantError ? <ErrorState message={restaurantError} onRetry={() => setRestaurantRetry(value => value + 1)}/> : restaurants.length ? (
-          <div className="no-scrollbar flex snap-x gap-4 overflow-x-auto pb-3">
-            {restaurants.map(restaurant => <div key={restaurant.id} className="w-[264px] shrink-0 snap-start sm:w-[308px]">
-              <RestaurantCard restaurant={restaurant} isFavorite={favoriteIds.has(restaurant.id)}
-                favoriteBusy={favoriteBusy.has(restaurant.id)} onToggleFavorite={isAuthenticated ? () => toggleFavorite(restaurant.id) : undefined}/>
-            </div>)}
+      <div aria-live="polite">
+        <Row title={debouncedQuery ? '“' + debouncedQuery + '”' : explore ? 'Dishes' : 'Popular now'}
+          action={<Link to="/restaurants" className="text-sm font-semibold text-[#FFC46B]">Restaurants</Link>}>
+          {foodLoading ? <p className="py-10 text-sm text-white/60">Loading…</p>
+            : foodError ? <div className="py-6"><ErrorState message={foodError} onRetry={() => setFoodRetry(v => v + 1)} /></div>
+            : foods.length ? foods.map(item => <PosterDish key={item.id} item={item} onAdd={addToCart} adding={addBusy === item.id}/>)
+            : <div className="py-6"><EmptyState message="Nothing here yet." />
+                <button type="button" onClick={resetFilters} className="mt-2 text-sm font-semibold text-[#FFC46B] underline">Clear filters</button></div>}
+        </Row>
+        {foods.length > 0 && foods.length < foodTotal && (
+          <div className="mt-2 flex items-center gap-3">
+            <button type="button" onClick={loadMoreFoods} disabled={foodLoadingMore}
+              className="min-h-10 rounded-full bg-white/10 px-5 text-sm font-semibold backdrop-blur-md hover:bg-white/20 disabled:opacity-50">
+              {foodLoadingMore ? 'Loading…' : 'More'}
+            </button>
+            <span className="text-xs text-white/50">{foods.length} / {foodTotal}</span>
+            {foodMoreError && <span role="alert" className="text-xs text-red-300">{foodMoreError}</span>}
           </div>
-        ) : <EmptyState message="No approved food businesses are available yet."/>}
-      </section>
+        )}
+      </div>
 
-      {!explore && <section className="mt-12 grid gap-5 overflow-hidden rounded-[28px] bg-ink px-6 py-8 text-white sm:grid-cols-[1fr_auto] sm:items-center sm:px-9">
-        <div>
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#FFD1B5]">GROW WITH DELIXIOUS</p>
-          <h2 className="mt-2 font-display text-2xl font-bold">Great food deserves more customers.</h2>
-          <p className="mt-2 max-w-xl text-sm text-white/75">Run a restaurant, bakery, dessert shop or food business? Create an account and apply to join Delixious.</p>
-        </div>
-        <Link to="/signup" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-paper px-5 py-3 text-sm font-bold text-ink hover:bg-sand">Become a partner</Link>
-      </section>}
+      <Row title="Restaurants" action={<Link to="/restaurants" className="text-sm font-semibold text-[#FFC46B]">See all</Link>}>
+        {restaurantLoading ? <p className="py-10 text-sm text-white/60">Loading…</p>
+          : restaurantError ? <div className="py-6"><ErrorState message={restaurantError} onRetry={() => setRestaurantRetry(v => v + 1)}/></div>
+          : restaurants.length ? restaurants.map(r => (
+              <PosterRestaurant key={r.id} restaurant={r} isFavorite={favoriteIds.has(r.id)}
+                favoriteBusy={favoriteBusy.has(r.id)}
+                onToggleFavorite={isAuthenticated ? () => toggleFavorite(r.id) : undefined}/>))
+          : <div className="py-6"><EmptyState message="No restaurants yet."/></div>}
+      </Row>
 
-      {!isAuthenticated && <p className="mt-7 text-center text-sm text-ink-soft">
-        <Link to="/signup" className="font-semibold text-pepper underline">Create an account</Link> to save favorites, place orders and track delivery.
-      </p>}
+      {!explore && (
+        <Link to="/signup" className="group relative mt-8 block overflow-hidden rounded-[24px]">
+          <img src="/images/home/deal.jpg" alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+          <span className="absolute inset-0 bg-gradient-to-r from-black/85 to-black/20"/>
+          <span className="relative flex min-h-[110px] items-center justify-between gap-4 px-6 py-6">
+            <strong className="font-display text-xl font-bold sm:text-2xl">Sell on Delixious</strong>
+            <span className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-white px-5 text-sm font-bold text-ink">Join</span>
+          </span>
+        </Link>
+      )}
+      </div>
 
       {isAuthenticated && itemCount > 0 && <Link to="/cart" className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-4 right-4 z-30 mx-auto flex max-w-lg items-center justify-between rounded-2xl bg-ink px-5 py-3.5 text-sm font-semibold text-white shadow-xl sm:bottom-5 lg:hidden">
-        <span>View cart · {itemCount} {itemCount === 1 ? 'item' : 'items'}</span>
+        <span>Cart · {itemCount}</span>
         <span>{cartError ? 'Review' : formatNaira(cart?.subtotal || 0)} <Icon name="chevron" size={16} className="ml-1 inline-block"/></span>
       </Link>}
       {filtersOpen && <Modal onClose={() => setFiltersOpen(false)} labelledBy="food-filter-title" className="max-w-lg">

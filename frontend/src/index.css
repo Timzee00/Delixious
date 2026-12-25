@@ -76,3 +76,31 @@
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }
+
+/* Delixious entry flow (Welcome / Onboarding).
+   The map-route splash itself is driven from EntrySplash.jsx
+   (requestAnimationFrame + SVG); only the chooser rise lives here. */
+@keyframes entry-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.entry-rise { animation: entry-rise 0.55s cubic-bezier(.22,1,.36,1) both; }
+
+/* Full-bleed welcome photo should extend through the scrollbar gutter. */
+html:has(.welcome-screen) { scrollbar-gutter: auto; background: #241512; }
+
+@media (max-height: 500px) and (min-width: 640px) {
+  .welcome-screen header { min-height: 2.75rem; }
+  .welcome-screen .welcome-copy { max-width: 64rem; }
+  .welcome-screen .welcome-role-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 64rem; }
+  .welcome-screen .welcome-role-grid > a:last-child { grid-column: auto; }
+  .welcome-screen .welcome-role-icon { width: 2.5rem; height: 2.5rem; }
+}
+
+/* Movie-site homepage hero */
+@keyframes movie-kenburns { from { transform: scale(1.02); } to { transform: scale(1.14); } }
+.movie-kenburns { animation: movie-kenburns 6s ease-out both; }
+@keyframes movie-progress { from { width: 0; } to { width: 100%; } }
+.movie-progress { animation: movie-progress 4.5s linear both; }
+@keyframes movie-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.movie-rise { animation: movie-rise 0.6s cubic-bezier(.22,1,.36,1) both; }
