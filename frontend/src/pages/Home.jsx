@@ -14,14 +14,15 @@ import { SearchField } from '../components/ui/Primitives.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { formatNaira } from '../lib/format.js';
 import { BUSINESS_TYPES } from '../data/businessTypes.js';
+import { FOOD_IMAGES } from '../lib/foodImages.js';
 
 const CUISINES = ['All', 'Nigerian', 'Continental', 'Chinese', 'Fast Food', 'Grills', 'Seafood', 'Pastries'];
 const CATEGORIES = [
-  { name: 'Jollof', search: 'jollof', icon: 'cooking-pot', img: '/images/home/jollof.jpg', pattern: /jollof/i },
-  { name: 'Rice', img: '/images/home/jollof.jpg', search: 'rice', icon: 'cooking-pot', pattern: /rice|jollof/i },
-  { name: 'Shawarma', img: '/images/home/shawarma.jpg', search: 'shawarma', icon: 'sandwich', pattern: /shawarma|wrap/i },
-  { name: 'Swallow', img: '/images/home/swallow.jpg', search: 'swallow', icon: 'soup', pattern: /amala|eba|fufu|pounded|swallow|semo/i },
-  { name: 'Grills', img: '/images/home/grills.jpg', search: 'grill', icon: 'flame', pattern: /grill|asun|suya|barbecue/i },
+  { name: 'Jollof', search: 'jollof', icon: 'cooking-pot', photo: FOOD_IMAGES.jollof, pattern: /jollof/i },
+  { name: 'Rice', photo: FOOD_IMAGES.friedRice, search: 'rice', icon: 'cooking-pot', pattern: /rice|jollof/i },
+  { name: 'Shawarma', photo: FOOD_IMAGES.shawarma, search: 'shawarma', icon: 'sandwich', pattern: /shawarma|wrap/i },
+  { name: 'Swallow', photo: FOOD_IMAGES.swallow, search: 'swallow', icon: 'soup', pattern: /amala|eba|fufu|pounded|swallow|semo/i },
+  { name: 'Grills', photo: FOOD_IMAGES.suya, search: 'grill', icon: 'flame', pattern: /grill|asun|suya|barbecue/i },
 ];
 
 const ACTIVE_STATUSES = new Set(['pending', 'confirmed', 'preparing', 'out_for_delivery']);
@@ -38,9 +39,9 @@ function Row({ title, action, children }) {
   );
 }
 
-function Poster({ img, name, sub, price, to, onClick, active, wide }) {
+function Poster({ img, photo, name, sub, price, to, onClick, active, wide }) {
   const inner = (<>
-    <img src={img} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+    <img src={photo?.src || img} srcSet={photo?.srcSet} sizes="(max-width: 640px) 40vw, 340px" alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
     <span className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent"/>
     {price && <span className="absolute right-2 top-2 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-ink">{price}</span>}
     <span className="absolute inset-x-0 bottom-0 p-3">
@@ -369,11 +370,11 @@ export default function Home({ explore = false }) {
     }));
     if (fromFoods.length >= 2) return fromFoods;
     return [
-      { img: '/images/home/hero.jpg', name: 'Jollof & grills', to: '/explore?q=jollof' },
-      { img: '/images/home/shawarma.jpg', name: 'Shawarma', to: '/explore?q=shawarma' },
-      { img: '/images/home/grills.jpg', name: 'Suya & grills', to: '/explore?q=suya' },
-      { img: '/images/home/swallow.jpg', name: 'Swallow', to: '/explore?q=swallow' },
-      { img: '/images/home/deal.jpg', name: 'Under ₦3,000', to: '/explore?max=3000' },
+      { img: FOOD_IMAGES.swallow.src, srcSet: FOOD_IMAGES.swallow.srcSet, name: 'Amala & abula', to: '/explore?q=amala' },
+      { img: FOOD_IMAGES.jollof.src, srcSet: FOOD_IMAGES.jollof.srcSet, name: 'Jollof & chicken', to: '/explore?q=jollof' },
+      { img: FOOD_IMAGES.suya.src, srcSet: FOOD_IMAGES.suya.srcSet, name: 'Suya & grills', to: '/explore?q=suya' },
+      { img: FOOD_IMAGES.shawarma.src, srcSet: FOOD_IMAGES.shawarma.srcSet, name: 'Shawarma', to: '/explore?q=shawarma' },
+      { img: FOOD_IMAGES.soups.src, srcSet: FOOD_IMAGES.soups.srcSet, name: 'Egusi & soups', to: '/explore?q=egusi' },
     ];
   }, [foods]);
   const resetFilters = () => { setQuery(''); setCuisine('All'); setBusinessType('All'); setOpenOnly(false); setMaxPrice(false); setFilterMinPrice(''); setFilterMaxPrice(''); setMinRating(''); setSort('newest'); setFilterDraft({ minPrice: '', maxPrice: '', minRating: '', sort: 'newest', businessType: 'All' }); setFilterError(''); };
@@ -412,21 +413,21 @@ export default function Home({ explore = false }) {
 
       {!explore && (
         <Row title="Tonight" action={<Link to="/explore" className="text-sm font-semibold text-[#FFC46B]">See all</Link>}>
-          <Poster img="/images/home/jollof.jpg" name="Under ₦3,000" to="/explore?max=3000" />
-          <Poster img="/images/home/grills.jpg" name="Grills & suya" to="/explore?q=suya" />
-          <Poster img="/images/home/shawarma.jpg" name="Shawarma" to="/explore?q=shawarma" />
-          <Poster img="/images/home/deal.jpg" name="Choose your role" sub="Eat · Sell · Deliver" to="/welcome" />
+          <Poster photo={FOOD_IMAGES.puffPuff} name="Under ₦3,000" to="/explore?max=3000" />
+          <Poster photo={FOOD_IMAGES.suya} name="Grills & suya" to="/explore?q=suya" />
+          <Poster photo={FOOD_IMAGES.shawarma} name="Shawarma" to="/explore?q=shawarma" />
+          <Poster photo={FOOD_IMAGES.soups} name="Choose your role" sub="Eat · Sell · Deliver" to="/welcome" />
         </Row>
       )}
 
       {!explore && (
         <Row title="Categories">
           {CATEGORIES.map((cat, idx) => (
-            <Poster key={cat.name} img={categoryPhotos[idx]?.image_url || cat.img} name={cat.name}
+            <Poster key={cat.name} img={categoryPhotos[idx]?.image_url} photo={categoryPhotos[idx]?.image_url ? undefined : cat.photo} name={cat.name}
               active={query.trim().toLowerCase() === cat.search} onClick={() => setQuery(cat.search)} />
           ))}
           {BUSINESS_TYPES.map(type => (
-            <Poster key={type.value} img="/images/home/hero.jpg" name={type.label}
+            <Poster key={type.value} photo={FOOD_IMAGES.jollof} name={type.label}
               to={'/restaurants?business_type=' + encodeURIComponent(type.value)} />
           ))}
         </Row>
@@ -478,7 +479,7 @@ export default function Home({ explore = false }) {
 
       {!explore && (
         <Link to="/signup" className="group relative mt-8 block overflow-hidden rounded-[24px]">
-          <img src="/images/home/deal.jpg" alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
+          <img src={FOOD_IMAGES.soups.src} srcSet={FOOD_IMAGES.soups.srcSet} sizes="100vw" alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"/>
           <span className="absolute inset-0 bg-gradient-to-r from-black/85 to-black/20"/>
           <span className="relative flex min-h-[110px] items-center justify-between gap-4 px-6 py-6">
             <strong className="font-display text-xl font-bold sm:text-2xl">Sell on Delixious</strong>

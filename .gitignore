@@ -8,3 +8,6 @@ coverage
 .DS_Store
 npm-debug.log*
 frontend/public/images/**/*.jpg
+
+# Decoded at build from committed .b64 (see frontend/scripts/decode-assets.mjs)
+frontend/public/images/**/*.webp

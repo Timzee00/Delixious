@@ -44,7 +44,7 @@ export default function MovieHero({ slides = [], loading = false }) {
       <div className="skeleton absolute inset-0" aria-hidden="true"/>
       <div className="relative h-[68svh] min-h-[440px] max-h-[640px] sm:h-[72svh]">
         {slides.map((s, i) => (
-          <img key={s.img + i} src={s.img} alt={i === index ? s.name : ''} aria-hidden={i !== index}
+          <img key={s.img + i} src={s.img} srcSet={s.srcSet} sizes="(max-width: 640px) 100vw, 1200px" alt={i === index ? s.name : ''} aria-hidden={i !== index}
             loading={i === 0 ? 'eager' : 'lazy'} decoding="async" draggable="false"
             className={'absolute inset-0 h-full w-full select-none object-cover transition-opacity duration-1000 ' +
               (i === index ? 'opacity-100 movie-kenburns' : 'opacity-0')} />
@@ -83,7 +83,7 @@ export default function MovieHero({ slides = [], loading = false }) {
               aria-label={'Show ' + s.name} aria-current={i === index}
               className={'relative aspect-[2/3] w-12 shrink-0 overflow-hidden rounded-lg transition-all duration-500 sm:w-16 ' +
                 (i === index ? 'ring-2 ring-white scale-105' : 'opacity-55 hover:opacity-90')}>
-              <img src={s.img} alt="" loading="lazy" className="h-full w-full object-cover" />
+              <img src={s.img} srcSet={s.srcSet} sizes="64px" alt="" loading="lazy" className="h-full w-full object-cover" />
             </button>
           ))}
         </div>

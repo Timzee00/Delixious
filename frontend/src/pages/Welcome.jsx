@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import EntrySplash from '../components/EntrySplash.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { ONBOARDING_ROLES } from '../lib/onboarding.js';
+import { FOOD_IMAGES } from '../lib/foodImages.js';
 
 /**
  * Entry screen: wordmark animation lifts to reveal the role chooser over a
@@ -18,9 +19,11 @@ export default function Welcome() {
     <div className="welcome-screen relative min-h-[100dvh] overflow-hidden bg-ink text-white">
       {!entered && <EntrySplash onDone={() => setEntered(true)} />}
 
-      {/* Original generated food photograph, bundled with the frontend. */}
+      {/* Real Nigerian food photograph — credit in /image-credits.txt */}
       <img
-        src="/images/delixious-role-food-background.jpg"
+        src={FOOD_IMAGES.soups.src}
+        srcSet={FOOD_IMAGES.soups.srcSet}
+        sizes="100vw"
         alt=""
         aria-hidden="true"
         fetchPriority="high"
