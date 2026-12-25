@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {ListSkeleton} from '../components/Skeleton.jsx';
 import { useParams, Link } from 'react-router-dom';
 import api from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -158,7 +159,7 @@ export default function RestaurantDetail() {
     }
   }
 
-  if (loading) return <div className="mx-auto max-w-5xl px-4 py-16 text-center font-mono text-sm text-ink-soft">Loading storefront…</div>;
+  if (loading) return <div className="mx-auto max-w-5xl px-4 py-10"><ListSkeleton count={4} label="Loading storefront"/></div>;
   if (loadError && !restaurant) return <div className="mx-auto max-w-3xl px-4 py-16 text-center"><SceneIllustration scene="unavailable" className="mx-auto h-28 w-40"/><p className="text-ink-soft">{loadError}</p><Link to="/restaurants" className="mt-4 inline-block text-sm font-semibold text-pepper hover:underline">Back to marketplace</Link></div>;
 
   return (

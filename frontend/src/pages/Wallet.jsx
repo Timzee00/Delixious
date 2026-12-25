@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {ListSkeleton} from '../components/Skeleton.jsx';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../lib/api.js';
@@ -130,7 +131,7 @@ export default function Wallet() {
   const canWithdraw = Boolean(overview?.capabilities?.withdrawals) && verified;
 
   if (loading) {
-    return <div className="mx-auto max-w-6xl px-4 py-20 text-center text-sm text-ink-soft" role="status">Loading wallet…</div>;
+    return <div className="mx-auto max-w-6xl px-4 py-10"><ListSkeleton label="Loading wallet"/></div>;
   }
 
   return (
@@ -211,7 +212,7 @@ export default function Wallet() {
                 <Icon name="receipt" className="text-ink-soft" />
               </div>
               {activityLoading ? (
-                <div role="status" className="p-10 text-center text-sm text-ink-soft">Loading transactions…</div>
+                <div className="p-6"><ListSkeleton label="Loading transactions"/></div>
               ) : !activity.length ? (
                 <div className="px-6 py-12 text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sand text-pepper"><Icon name="receipt" size={26} /></span><p className="mt-4 font-semibold text-ink">No wallet transactions yet</p><p className="mx-auto mt-2 max-w-xs text-sm leading-6 text-ink-soft">Deposits, payments and settlements will appear here after wallet activation.</p></div>
               ) : (

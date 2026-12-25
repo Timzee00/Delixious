@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from './ui/Icon.jsx';
+import {HeroSkeleton} from './Skeleton.jsx';
 
 /* Movie-site hero: full-bleed slide crossfades on a timer while the
    poster thumbnail strip and progress bars change at the same time. */
-export default function MovieHero({ slides = [] }) {
+export default function MovieHero({ slides = [], loading = false }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const touchX = useRef(null);
@@ -22,7 +23,7 @@ export default function MovieHero({ slides = [] }) {
     return () => window.clearInterval(timer);
   }, [paused, count, index]);
 
-  if (!count) return null;
+  if (loading || !count) return <HeroSkeleton/>;
   const slide = slides[index % count];
   const go = d => setIndex(i => (i + d + count) % count);
 
@@ -40,6 +41,7 @@ export default function MovieHero({ slides = [] }) {
         touchX.current = null; setPaused(false);
       }}
     >
+      <div className="skeleton absolute inset-0" aria-hidden="true"/>
       <div className="relative h-[68svh] min-h-[440px] max-h-[640px] sm:h-[72svh]">
         {slides.map((s, i) => (
           <img key={s.img + i} src={s.img} alt={i === index ? s.name : ''} aria-hidden={i !== index}

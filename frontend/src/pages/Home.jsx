@@ -8,7 +8,8 @@ import FavoriteButton from '../components/FavoriteButton.jsx';
 import Img from '../components/Img.jsx';
 import ConfirmModal from '../components/ConfirmModal.jsx';
 import Modal from '../components/Modal.jsx';
-import { GridSkeleton, EmptyState, ErrorState } from '../components/StateViews.jsx';
+import { EmptyState, ErrorState } from '../components/StateViews.jsx';
+import { PosterRowSkeleton } from '../components/Skeleton.jsx';
 import { SearchField } from '../components/ui/Primitives.jsx';
 import Icon from '../components/ui/Icon.jsx';
 import { formatNaira } from '../lib/format.js';
@@ -47,7 +48,7 @@ function Poster({ img, name, sub, price, to, onClick, active, wide }) {
       {sub && <span className="block truncate text-[11px] text-white/75">{sub}</span>}
     </span>
   </>);
-  const cls = 'group relative block shrink-0 snap-start overflow-hidden rounded-2xl bg-[#241a16] text-left ' +
+  const cls = 'group relative block shrink-0 snap-start overflow-hidden rounded-2xl bg-[#241a16] skeleton text-left ' +
     (wide ? 'aspect-[16/10] w-[78vw] max-w-[340px] sm:w-[340px]' : 'aspect-[2/3] w-[132px] sm:w-[168px]') +
     (active ? ' ring-2 ring-pepper' : '');
   return to
@@ -397,7 +398,7 @@ export default function Home({ explore = false }) {
         </Link>
       )}
 
-      {!explore && <MovieHero slides={heroSlides} />}
+      {!explore && <MovieHero slides={heroSlides} loading={foodLoading && !foods.length} />}
 
       <section id="discover" className="mt-4 flex scroll-mt-24 items-center gap-2 sm:gap-3">
         <SearchField id="discover-dishes" label="Search dishes or ingredients" value={query} onChange={setQuery}
@@ -447,7 +448,7 @@ export default function Home({ explore = false }) {
       <div aria-live="polite">
         <Row title={debouncedQuery ? '“' + debouncedQuery + '”' : explore ? 'Dishes' : 'Popular now'}
           action={<Link to="/restaurants" className="text-sm font-semibold text-[#FFC46B]">Restaurants</Link>}>
-          {foodLoading ? <p className="py-10 text-sm text-white/60">Loading…</p>
+          {foodLoading ? <PosterRowSkeleton label="Loading dishes"/>
             : foodError ? <div className="py-6"><ErrorState message={foodError} onRetry={() => setFoodRetry(v => v + 1)} /></div>
             : foods.length ? foods.map(item => <PosterDish key={item.id} item={item} onAdd={addToCart} adding={addBusy === item.id}/>)
             : <div className="py-6"><EmptyState message="Nothing here yet." />
@@ -466,7 +467,7 @@ export default function Home({ explore = false }) {
       </div>
 
       <Row title="Restaurants" action={<Link to="/restaurants" className="text-sm font-semibold text-[#FFC46B]">See all</Link>}>
-        {restaurantLoading ? <p className="py-10 text-sm text-white/60">Loading…</p>
+        {restaurantLoading ? <PosterRowSkeleton wide label="Loading restaurants"/>
           : restaurantError ? <div className="py-6"><ErrorState message={restaurantError} onRetry={() => setRestaurantRetry(v => v + 1)}/></div>
           : restaurants.length ? restaurants.map(r => (
               <PosterRestaurant key={r.id} restaurant={r} isFavorite={favoriteIds.has(r.id)}

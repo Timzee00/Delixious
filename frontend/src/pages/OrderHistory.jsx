@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import {ListSkeleton} from '../components/Skeleton.jsx';
 import { Link } from 'react-router-dom';
 import api from '../lib/api.js';
 import { formatNaira } from '../lib/format.js';
@@ -86,7 +87,7 @@ export default function OrderHistory() {
 
       <div className="mt-6">
         {loading && orders.length === 0 ? (
-          <p className="text-center font-mono text-sm text-ink-soft">Loading...</p>
+          <ListSkeleton label="Loading orders"/>
         ) : error && orders.length === 0 ? (
           <ErrorState message={error} onRetry={() => setRetry(value => value + 1)} />
         ) : orders.length === 0 ? (

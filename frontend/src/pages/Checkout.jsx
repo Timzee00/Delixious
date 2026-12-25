@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import {ListSkeleton} from '../components/Skeleton.jsx';
 import { Link } from 'react-router-dom';
 import api from '../lib/api.js';
 import { useCart } from '../context/CartContext.jsx';
@@ -49,7 +50,7 @@ export default function Checkout() {
   if (!cart && cartError) {
     return <section role="alert" className="mx-auto max-w-xl px-4 py-16 text-center"><h1 className="font-display text-xl font-bold text-ink">Unable to check your cart</h1><p className="mt-3 text-sm text-ink-soft">{cartError}</p><button type="button" onClick={refreshCart} className="mt-5 min-h-11 rounded-xl bg-pepper px-5 py-2.5 font-semibold text-white">Retry</button></section>;
   }
-  if (!cart) return <p role="status" className="px-4 py-16 text-center text-sm text-ink-soft">Loading your cart…</p>;
+  if (!cart) return <div className="mx-auto max-w-3xl px-4 py-10"><ListSkeleton label="Loading your cart"/></div>;
   if (!cart.items.length) {
     return <div className="mx-auto max-w-md px-4 py-16 text-center"><div className="ticket p-10"><SceneIllustration scene="cart" className="mx-auto mb-3 h-28 w-40"/><h1 className="font-display text-xl font-bold text-ink">Your cart is waiting</h1><p className="mt-2 text-ink-soft">Your cart is empty.</p><Link to="/" className="mt-6 inline-block rounded-lg bg-pepper px-5 py-2.5 font-semibold text-white hover:bg-pepper-dark">Browse restaurants</Link></div></div>;
   }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import {ListSkeleton} from '../components/Skeleton.jsx';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../lib/api.js';
 import { useCart } from '../context/CartContext.jsx';
@@ -23,7 +24,7 @@ export default function Cart() {
             <p className="mt-2 text-sm text-ink-soft">{cartError}</p>
             <button type="button" onClick={refreshCart} className="mt-5 min-h-11 rounded-xl bg-pepper px-5 py-2.5 text-sm font-semibold text-white">Try again</button>
           </div>
-        ) : <p role="status" className="text-sm text-ink-soft">Loading your cart…</p>}
+        ) : <ListSkeleton label="Loading your cart"/>}
       </div>
     );
   }
